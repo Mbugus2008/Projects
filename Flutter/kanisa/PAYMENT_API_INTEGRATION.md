@@ -2,7 +2,7 @@
 
 ## API Endpoint
 ```
-POST https://trimline.co.ke:4001/api/pushstk
+POST https://kanisa.trimline.co.ke/api/pushstk
 ```
 
 ## Single Payment Request
@@ -194,7 +194,7 @@ Expected response format for status check:
 
 ### Test Single Payment
 ```bash
-curl -X POST https://trimline.co.ke:4001/api/pushstk \
+curl -X POST https://kanisa.trimline.co.ke/api/pushstk \
   -H "Content-Type: application/json" \
   -H "X-Client-Identifier: kirigiti" \
   -d '{
@@ -207,7 +207,7 @@ curl -X POST https://trimline.co.ke:4001/api/pushstk \
 
 ### Test Multiple Payments
 ```bash
-curl -X POST https://trimline.co.ke:4001/api/pushstk \
+curl -X POST https://kanisa.trimline.co.ke/api/pushstk \
   -H "Content-Type: application/json" \
   -H "X-Client-Identifier: kirigiti" \
   -d '{

@@ -495,10 +495,29 @@
         <member name="M:S_Mobile.Controllers.MpesaController.MpesaPullCheckGet(System.String)">
             <summary>Same as api/mpesapull/check but available as GET (handy for browsers/tests).</summary>
         </member>
+        <member name="M:S_Mobile.Controllers.MpesaController.MpesaPullMisses(System.String,System.Int32)">
+            <summary>
+            Reports the missed C2B transactions (running-balance residuals) over the last N days.
+            Misses older than the 48h Pull window are reported with Recoverable=false.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Controllers.MpesaController.MpesaPullRegister(S_Mobile.Models.MpesaPull.MpesaPullRegisterRequest)">
+            <summary>
+            One-time registration of a shortcode for Pull Transactions.
+            Body: { "ShortCode": "4113871", "NominatedNumber": "254710563359", "CallBackUrl": "https://.../api/confirm" }
+            </summary>
+        </member>
         <member name="M:S_Mobile.Controllers.MpesaController.MpesaPullRecover(S_Mobile.Models.MpesaPull.MpesaPullRequest)">
             <summary>
             Finds gaps and recovers the missing transactions via the Safaricom Pull Transactions API,
             inserting them and handing them to the same paybill processing used by /api/confirm.
+            Misses older than the 48h Pull window are reported but skipped.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Controllers.MpesaController.RequirePullToken">
+            <summary>
+            Guards the reconciliation endpoints. When MpesaPull:Token is configured, callers must
+            send the same value in the X-Pull-Token header (these endpoints write payment rows).
             </summary>
         </member>
         <member name="T:S_Mobile.Controllers.SaccoController">
@@ -4490,16 +4509,22 @@
         </member>
         <member name="T:S_Mobile.Models.MpesaPull.MpesaPullClient">
             <summary>
-            Safaricom Daraja Pull Transactions API client (production).
+            Safaricom Daraja Pull Transactions API client.
             "Register" is a one-time call per shortcode; "Query" retrieves C2B transactions
             for a period (last 48 hours) so missed transactions can be recovered/reconciled.
             </summary>
+        </member>
+        <member name="F:S_Mobile.Models.MpesaPull.MpesaPullClient.MaxPages">
+            <summary>Safety cap on QueryAll pagination.</summary>
         </member>
         <member name="P:S_Mobile.Models.MpesaPull.MpesaPullClient.ConsumerKey">
             <summary>Consumer key from the Daraja app that owns the shortcode.</summary>
         </member>
         <member name="P:S_Mobile.Models.MpesaPull.MpesaPullClient.ConsumerSecret">
             <summary>Consumer secret from the Daraja app that owns the shortcode.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullClient.Sandbox">
+            <summary>True when the client talks to sandbox.safaricom.co.ke.</summary>
         </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullClient.Auth">
             <summary>Gets an OAuth access token (valid ~1 hour).</summary>
@@ -4509,6 +4534,12 @@
         </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullClient.Query(System.String,System.DateTime,System.DateTime,System.String)">
             <summary>Queries C2B transactions for a shortcode between two timestamps (window: last 48 hours).</summary>
+        </member>
+        <member name="M:S_Mobile.Models.MpesaPull.MpesaPullClient.QueryAll(System.String,System.DateTime,System.DateTime)">
+            <summary>
+            Queries every page of a window (the API pages with OffSetValue = row offset)
+            and returns the flattened list of transactions.
+            </summary>
         </member>
         <member name="P:S_Mobile.Models.MpesaPull.PullQueryResponse.Transactions">
             <summary>Flattened list of transactions (the API returns an array of arrays).</summary>
@@ -4528,17 +4559,42 @@
                 (+x / -2x / +x). Those simply produce no recoverable transactions when pulled.
              </summary>
         </member>
+        <member name="F:S_Mobile.Models.MpesaPull.MpesaPullService.GapsSql">
+            <summary>
+            Finds positive running-balance residuals (= C2B transactions M-PESA credited but whose
+            callback never produced a row). Same-second rows are collapsed first so that tie
+            artifacts (+x / -2x / +x) cancel out, and only residuals above MinGap are returned.
+            @p0 paybill (null = all), @p1 range start, @p2 range end (exclusive), @p3 min gap.
+            </summary>
+        </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.CheckGaps(System.String,System.Nullable{System.DateTime})">
-            <summary>Lists running-balance gaps (candidate missed transactions) for a paybill/date.</summary>
+            <summary>Lists missed C2B transactions (positive running-balance residuals) for one day.</summary>
+        </member>
+        <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.CheckGapsRange(System.String,System.Nullable{System.DateTime},System.Nullable{System.DateTime})">
+            <summary>Lists missed C2B transactions over a half-open range [from, toExclusive).</summary>
         </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.PullGap(S_Mobile.Models.MpesaPull.MpesaGap)">
-            <summary>Pulls the transactions Safaricom holds for one gap window.</summary>
+            <summary>Pulls every transaction Safaricom holds for one gap window (all pages).</summary>
         </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.Recover(System.String,System.Nullable{System.DateTime})">
             <summary>
-            Full flow: find gaps, pull each window, insert what is missing and hand the
-            recovered transactions to the same paybill processing used by /api/confirm.
+            Full flow: find missed transactions, pull each window from Safaricom, insert what is
+            missing, verify the balance chain closes and hand the recovered rows to the same
+            paybill processing used by /api/confirm.
             </summary>
+        </member>
+        <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.GapStillOpen(S_Mobile.Models.MpesaPull.MpesaGap)">
+            <summary>Re-checks one miss after insertion; returns true when the residual is still there.</summary>
+        </member>
+        <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.Reinsert(S_Mobile.Models.MpesaPull.MpesaGap,System.Collections.Generic.List{S_Mobile.Models.MpesaPull.PullTransaction},S_Mobile.Models.MpesaPull.MpesaPullRunResult)">
+            <summary>
+            Inserts the transactions Safaricom returned that are missing locally. The running
+            balance is walked over every transaction in the window (known and unknown) so each
+            recovered row carries the balance it should have had.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.RegisterShortcode(System.String,System.String,System.String)">
+            <summary>One-time Pull registration for a shortcode.</summary>
         </member>
         <member name="M:S_Mobile.Models.MpesaPull.MpesaPullService.HashPhone(System.String)">
             <summary>
@@ -4549,14 +4605,44 @@
         <member name="T:S_Mobile.Models.MpesaPull.MpesaPullRequest">
             <summary>Request body for the api/mpesapull endpoints.</summary>
         </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullRequest.Days">
+            <summary>Used by api/mpesapull/misses - how many days back to report (default 7).</summary>
+        </member>
+        <member name="T:S_Mobile.Models.MpesaPull.MpesaPullRegisterRequest">
+            <summary>Request body for api/mpesapull/register.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullRegisterRequest.NominatedNumber">
+            <summary>MSISDN from the M-PESA org portal KYC details, e.g. 254710563359.</summary>
+        </member>
         <member name="T:S_Mobile.Models.MpesaPull.MpesaGap">
-            <summary>One running-balance gap between two consecutive transactions.</summary>
+            <summary>One missed C2B transaction group between two recorded transaction groups.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaGap.Missing">
+            <summary>Balance residual = amount M-PESA credited without a callback row.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaGap.Recoverable">
+            <summary>True when the miss is still inside the Pull API 48h retrieval window.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaGap.PullStatus">
+            <summary>Outcome of the recovery attempt.</summary>
         </member>
         <member name="T:S_Mobile.Models.MpesaPull.MpesaPullRunResult">
             <summary>Result of a recovery run.</summary>
         </member>
         <member name="T:S_Mobile.Models.MpesaPull.MpesaConfigRow">
             <summary>Row of [Subscription Mpesa Config].</summary>
+        </member>
+        <member name="T:S_Mobile.Models.MpesaPull.MpesaPullSettings">
+            <summary>App-settings knobs for the Pull reconciliation.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullSettings.MinGap">
+            <summary>Smallest positive residual treated as a missed transaction.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullSettings.ExcludedShortCodes">
+            <summary>Batch/settlement shortcodes whose balance chain cannot be trusted.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.MpesaPull.MpesaPullSettings.MaxAgeHours">
+            <summary>How old a miss may be and still be recoverable via the Pull API.</summary>
         </member>
         <member name="M:S_Mobile.Models.zetta.Setting(System.String)">
             <summary>

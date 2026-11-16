@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Status &amp; tools &middot; Kanisa API</title>
+  <link rel="stylesheet" href="/assets/site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div>
+        <h1>Status &amp; tools</h1>
+        <p>Live checks against production data</p>
+      </div>
+      <nav class="site">
+        <a href="/">Home</a>
+        <a href="/dashboard.html">Dashboard</a>
+        <a href="/status.html" class="active">Status &amp; tools</a>
+        <a href="/docs.html">API reference</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="tenant">Tenant (X-Client-Identifier)</label>
+          <input id="tenant" data-tenant-input value="kirigiti" />
+        </div>
+        <button id="reload">Reload health</button>
+      </div>
+      <div id="health" style="margin-top:14px"></div>
+    </div>
+
+    <h2>Look up a member</h2>
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="phone">Phone number</label>
+          <input id="phone" placeholder="0710563359" value="0710563359" />
+        </div>
+        <button id="lookup">POST /api/customer</button>
+      </div>
+      <div id="member" style="margin-top:14px"></div>
+    </div>
+
+    <h2>Household</h2>
+    <div class="card">
+      <div class="row">
+        <div class="field">
+          <label for="memberNo">Member number (primary)</label>
+          <input id="memberNo" placeholder="D00260" value="D00260" />
+        </div>
+        <button id="household">GET /api/household-members</button>
+      </div>
+      <div id="householdOut" style="margin-top:14px"></div>
+    </div>
+
+    <h2>Catalogue &amp; payments</h2>
+    <div class="card">
+      <div class="row">
+        <button class="ghost" id="voteheads">GET /api/voteheads</button>
+        <button class="ghost" id="dimensions">POST /api/dimensions</button>
+        <button class="ghost" id="events">POST /api/events</button>
+        <button class="ghost" id="sermons">POST /api/sermons</button>
+        <button class="ghost" id="history">GET /api/payments/history</button>
+      </div>
+      <div id="catalogue" style="margin-top:14px"></div>
+    </div>
+  </main>
+
+  <footer class="site">Data is live &mdash; read-only calls only on this page.</footer>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    async function call(targetId, path, options) {
+      try {
+        const result = await api(path, options);
+        render(targetId, result.status, result.body);
+        return result;
+      } catch (error) {
+        setError(targetId, String(error));
+      }
+    }
+
+    async function loadHealth() {
+      await call('health', '/api/health');
+    }
+
+    document.getElementById('reload').addEventListener('click', loadHealth);
+
+    document.getElementById('lookup').addEventListener('click', async () => {
+      const phone = encodeURIComponent(document.getElementById('phone').value.trim());
+      const result = await call('member', `/api/customer?phoneNo=${phone}`, { method: 'POST' });
+      const memberNo = result?.body?.Contents?.No;
+      if (memberNo) {
+        document.getElementById('memberNo').value = memberNo;
+      }
+    });
+
+    document.getElementById('household').addEventListener('click', () => {
+      const no = encodeURIComponent(document.getElementById('memberNo').value.trim());
+      call('householdOut', `/api/household-members?primaryNo=${no}`);
+    });
+
+    document.getElementById('voteheads').addEventListener('click', () =>
+      call('catalogue', '/api/voteheads'));
+
+    document.getElementById('dimensions').addEventListener('click', () =>
+      call('catalogue', '/api/dimensions', { method: 'POST', body: '{}' }));
+
+    document.getElementById('events').addEventListener('click', () =>
+      call('catalogue', '/api/events', { method: 'POST' }));
+
+    document.getElementById('sermons').addEventListener('click', () =>
+      call('catalogue', '/api/sermons', { method: 'POST' }));
+
+    document.getElementById('history').addEventListener('click', () => {
+      const no = encodeURIComponent(document.getElementById('memberNo').value.trim());
+      call('catalogue', `/api/payments/history?customerNo=${no}&limit=10`);
+    });
+
+    // Reload when the tenant changes.
+    document.getElementById('tenant').addEventListener('change', loadHealth);
+
+    loadHealth();
+  </script>
+</body>
+</html>

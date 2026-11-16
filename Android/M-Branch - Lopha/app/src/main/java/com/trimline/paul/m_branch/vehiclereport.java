@@ -1,19 +1,10 @@
 package com.trimline.paul.m_branch;
 
-import android.app.ProgressDialog;
-import android.os.AsyncTask;
-import android.os.Build;
-import android.os.Bundle;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
-import android.view.View;
-import android.widget.ExpandableListView;
-
-
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+
+import javax.swing.text.View;
 
 public class vehiclereport extends AppCompatActivity {
     Vehicleadapter listAdapter;

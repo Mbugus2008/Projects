@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kanisa API</title>
+  <link rel="stylesheet" href="/assets/site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div>
+        <h1>Kanisa API</h1>
+        <p>Church member, giving and events services &mdash; Kirigiti PCEA</p>
+      </div>
+      <nav class="site">
+        <a href="/" class="active">Home</a>
+        <a href="/dashboard.html">Dashboard</a>
+        <a href="/status.html">Status &amp; tools</a>
+        <a href="/docs.html">API reference</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <h2>Overview</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Base URL</h3>
+        <p><code class="inline">https://kanisa.trimline.co.ke/api</code></p>
+      </div>
+      <div class="card">
+        <h3>Tenant header</h3>
+        <p><code class="inline">X-Client-Identifier: kirigiti</code> &mdash; required on every request.</p>
+      </div>
+      <div class="card">
+        <h3>Data source</h3>
+        <p>Microsoft Dynamics Business Central page web services (Kirigiti PCEA company).</p>
+      </div>
+      <div class="card">
+        <h3>Runtime</h3>
+        <p>ASP.NET Core (.NET 10) on IIS. HTTPS only; responses use the
+          <code class="inline">{ Code, Desc, Contents }</code> envelope.</p>
+      </div>
+    </div>
+
+    <h2>Explore</h2>
+    <div class="grid">
+      <a class="card card-link" href="/status.html">
+        <h3>Status &amp; tools &rarr;</h3>
+        <p>Live health, member lookup, households, vote heads and payment history &mdash; run against the
+          real data in one click.</p>
+      </a>
+      <a class="card card-link" href="/docs.html">
+        <h3>API reference &rarr;</h3>
+        <p>Every endpoint with sample requests and responses, including the household and payment
+          history routes.</p>
+      </a>
+      <a class="card card-link" href="/api/health">
+        <h3>Raw health JSON &rarr;</h3>
+        <p><code class="inline">GET /api/health</code> &mdash; tenant, gateway mode and server time.</p>
+      </a>
+    </div>
+
+    <h2>Quick start</h2>
+    <pre>curl https://kanisa.trimline.co.ke/api/voteheads \
+  -H "X-Client-Identifier: kirigiti"</pre>
+  </main>
+
+  <footer class="site">
+    Kanisa API &middot; Trimline Systems &amp; Solutions &middot; <span id="year"></span>
+  </footer>
+
+  <script src="/assets/app.js"></script>
+  <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
+</body>
+</html>

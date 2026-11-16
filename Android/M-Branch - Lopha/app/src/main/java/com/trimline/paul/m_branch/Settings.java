@@ -1,18 +1,8 @@
 package com.trimline.paul.m_branch;
 
-import android.app.Activity;
-import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.SharedPreferences.Editor;
-import android.os.Bundle;
-import android.util.Log;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.Toast;
-
-
 import java.util.Map;
+
+import javax.swing.text.View;
 public class Settings extends Activity {
     SharedPreferences sharedPreferences;
     EditText Scale;

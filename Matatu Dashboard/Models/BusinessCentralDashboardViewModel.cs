@@ -12,6 +12,35 @@ public class BusinessCentralDashboardViewModel
     /// picture is visible without leaving the page.
     /// </summary>
     public LoadingTripsViewModel? Loading { get; set; }
+
+    /// <summary>
+    /// Rolling seven-day flow by transaction type for the strip at the top of the board. It is
+    /// deliberately independent of <see cref="SelectedRange"/> so the same window is always
+    /// comparable, and it carries the previous seven days so each stream can show movement.
+    /// </summary>
+    public TypeFlowViewModel? Flow { get; set; }
+}
+
+public class TypeFlowViewModel
+{
+    public DashboardChartViewModel? Chart { get; set; }
+    public List<TypeFlowStreamViewModel> Streams { get; set; } = [];
+    public DateTime WindowStart { get; set; }
+    public DateTime WindowEnd { get; set; }
+    public decimal CurrentTotal => Streams.Sum(stream => stream.CurrentAmount);
+    public decimal PreviousTotal => Streams.Sum(stream => stream.PreviousAmount);
+}
+
+public class TypeFlowStreamViewModel
+{
+    public string Name { get; set; } = string.Empty;
+    public decimal CurrentAmount { get; set; }
+    public decimal PreviousAmount { get; set; }
+
+    /// <summary>Movement against the previous seven days; null when there is no baseline yet.</summary>
+    public decimal? ChangePercent => PreviousAmount <= 0
+        ? null
+        : (CurrentAmount - PreviousAmount) / PreviousAmount * 100m;
 }
 
 public class DashboardSectionViewModel
@@ -42,6 +71,26 @@ public class DashboardChartViewModel
     public string Title { get; set; } = string.Empty;
     public string Type { get; set; } = "doughnut";
     public List<string> Labels { get; set; } = [];
+    public List<int> Values { get; set; } = [];
+
+    /// <summary>
+    /// Multi-series payload for charts that plot one line/area per category (for example the
+    /// transaction flow by type, where each type is its own stream). Single-series charts leave
+    /// this empty and keep using <see cref="Values"/>.
+    /// </summary>
+    public List<ChartSeriesViewModel> Series { get; set; } = [];
+
+    /// <summary>
+    /// Optional comparison line drawn on its own axis — the distinct-vehicle count per bucket sits
+    /// alongside the money bands without sharing their scale.
+    /// </summary>
+    public string? OverlayName { get; set; }
+    public List<int> OverlayValues { get; set; } = [];
+}
+
+public class ChartSeriesViewModel
+{
+    public string Name { get; set; } = string.Empty;
     public List<int> Values { get; set; } = [];
 }
 

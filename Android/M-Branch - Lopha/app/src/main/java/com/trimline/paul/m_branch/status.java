@@ -1,33 +1,5 @@
 package com.trimline.paul.m_branch;
 
-import android.app.DatePickerDialog;
-import android.os.AsyncTask;
-import android.os.Build;
-import android.os.Bundle;
-
-import android.util.Log;
-import android.view.View;
-import android.widget.AdapterView;
-import android.widget.AutoCompleteTextView;
-import android.widget.Button;
-import android.widget.DatePicker;
-import android.widget.ExpandableListView;
-import android.widget.ImageButton;
-import android.widget.ListAdapter;
-import android.widget.ListView;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.widget.Toast;
-
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
-
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
-import com.trimline.paul.m_branch.transactions.GroupedByVehicle;
-import com.trimline.paul.m_branch.transactions.GroupedByType;
-import com.trimline.paul.m_branch.transactions.GrouptransListAdapter;
-
 import java.lang.reflect.Type;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
@@ -39,6 +11,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+
+import javax.swing.text.View;
+import javax.swing.text.html.ListView;
 
 public class status extends AppCompatActivity {
     DB db = null;

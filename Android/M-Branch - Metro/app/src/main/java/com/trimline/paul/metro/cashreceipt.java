@@ -197,6 +197,161 @@ public class cashreceipt extends AppCompatActivity {
         return adapter;
     }
 
+    /** True for the offload collection types (OFFLOAD, KDHFFLOAD, ...). */
+    private static boolean isOffloadType(types tt){
+        return tt != null && tt.Code != null && tt.Code.toUpperCase().contains("OFFLOAD");
+    }
+
+    private ArrayList<transaction> serverRows;
+    private String serverRowsDate;
+    private long serverRowsAt;
+
+    /** The dues set on the vehicle record (0 when the vehicle is unknown). */
+    private double vehicleDues(String plate){
+        if(plate == null || plate.trim().isEmpty()) return 0;
+        try {
+            vehicles v = db.getvehicle(plate.trim());
+            if(v == null) v = db.getvehiclebyfleet(plate.trim());
+            return v == null ? 0 : v.Dues;
+        } catch (Exception e){
+            Log.i("dues", "Could not read dues: " + e.getMessage());
+            return 0;
+        }
+    }
+
+    /** Dues receipted on THIS device for the vehicle on the receipt date. */
+    private double localDuesPaid(String plate){
+        if(plate == null || plate.trim().isEmpty()) return 0;
+        try {
+            vehicles v = db.getvehicle(plate.trim());
+            if(v == null) v = db.getvehiclebyfleet(plate.trim());
+            String veh = (v != null ? v.Vehicle_Number
+                    : plate).toUpperCase().trim();
+            double paid = 0;
+            for(transaction tr : db.gettransbydate(txnDate)){
+                String ln = tr.Loan_No == null ? "" : tr.Loan_No.trim().toUpperCase();
+                if(!ln.equals(veh)) continue;
+                String code = tr.Type == null ? "" : tr.Type.toUpperCase();
+                String name = tr.typename == null ? "" : tr.typename.toUpperCase();
+                if(code.contains("DUES") || name.contains("DUES")) paid += tr.getAmount() == null ? 0 : tr.getAmount();
+            }
+            return paid;
+        } catch (Exception e){
+            return 0;
+        }
+    }
+
+    /** Dues still owed on this device's own figures (vehicle record minus its
+     *  own receipts for the date). */
+    private double outstandingDues(String plate){
+        double due = vehicleDues(plate);
+        if(due <= 0) return 0;
+        return Math.max(0, due - localDuesPaid(plate));
+    }
+
+    /** The day's collections from the server, so receipts made by other cashiers
+     *  (any device) are included. Cached for two minutes. */
+    private ArrayList<transaction> fetchServerDay(){
+        long now = System.currentTimeMillis();
+        if(serverRows != null && serverRowsDate != null && serverRowsDate.equals(txnDate)
+                && (now - serverRowsAt) < 120000)
+            return serverRows;
+        try {
+            summaries.getdata gt = new summaries.getdata();
+            gt.firstdate = txnDate;
+            gt.user = "";
+            String result = JsonParser.postjson("GetallCollections", "data", new Gson().toJson(gt));
+            if(result == null || result.trim().isEmpty()) return null;
+            transaction[] arr = new Gson().fromJson(result, transaction[].class);
+            ArrayList<transaction> rows = new ArrayList<transaction>();
+            if(arr != null) for(transaction tr : arr) rows.add(tr);
+            serverRows = rows;
+            serverRowsDate = txnDate;
+            serverRowsAt = now;
+            return rows;
+        } catch (Exception e){
+            Log.i("dues", "Server dues check failed: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /** Dues receipted on the server for the vehicle - every cashier, not just this one. */
+    private double serverDuesPaid(String plate, List<transaction> rows){
+        if(rows == null || plate == null) return 0;
+        String key = plate.trim().toUpperCase();
+        String veh = key;
+        try {
+            vehicles v = db.getvehicle(plate.trim());
+            if(v == null) v = db.getvehiclebyfleet(plate.trim());
+            if(v != null && v.Vehicle_Number != null) veh = v.Vehicle_Number.toUpperCase().trim();
+        } catch (Exception ignored){}
+        double paid = 0;
+        for(transaction tr : rows){
+            String ln = tr.Loan_No == null ? "" : tr.Loan_No.trim().toUpperCase();
+            if(ln.isEmpty()) continue;
+            if(!ln.equals(key) && !ln.equals(veh)) continue;
+            String code = tr.Type == null ? "" : tr.Type.toUpperCase();
+            String name = tr.typename == null ? "" : tr.typename.toUpperCase();
+            if(code.contains("DUES") || name.contains("DUES")) paid += tr.getAmount() == null ? 0 : tr.getAmount();
+        }
+        return paid;
+    }
+
+    /** Asks the server for the day's collections and re-checks the dues before
+     *  letting an offload through, so another cashier's receipt counts. */
+    private class CheckDues extends AsyncTask<Void, Void, ArrayList<transaction>> {
+        private final types sel;
+        private final String plate;
+
+        CheckDues(types sel, String plate){
+            this.sel = sel;
+            this.plate = plate;
+        }
+
+        @Override
+        protected void onPreExecute(){
+            if(findmember != null) findmember.setVisibility(View.VISIBLE);
+        }
+
+        @Override
+        protected ArrayList<transaction> doInBackground(Void... params){
+            return fetchServerDay();
+        }
+
+        @Override
+        protected void onPostExecute(ArrayList<transaction> rows){
+            if(findmember != null) findmember.setVisibility(View.GONE);
+
+            double due = vehicleDues(plate);
+            double localPaid = localDuesPaid(plate);
+            boolean serverOk = rows != null;
+            double serverPaid = serverOk ? serverDuesPaid(plate, rows) : 0;
+            // the larger of the two - the same receipt can be on both
+            double paid = Math.max(localPaid, serverPaid);
+            double still = Math.max(0, due - paid);
+
+            if(still <= 0.005){
+                commitTransaction(sel);
+                return;
+            }
+
+            StringBuilder msg = new StringBuilder(String.format(
+                    "%s still owes Sacco dues of %,.2f.%n%nCollect the dues in full before assigning an offload.",
+                    plate, still));
+            if(paid > 0)
+                msg.append(String.format("%n%n%,.2f has already been receipted for %s today.", paid, txnDate));
+            if(!serverOk)
+                msg.append("\n\nThe server could not be reached, so receipts made by other cashiers could not be checked.");
+
+            new AlertDialog.Builder(cashreceipt.this)
+                .setTitle("Sacco dues outstanding")
+                .setMessage(msg.toString())
+                .setIcon(android.R.drawable.ic_dialog_alert)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -648,6 +803,28 @@ else
                         }
 
                     }
+                    // no offload while the vehicle still owes sacco dues - the check
+                    // also asks the server so dues receipted by other cashiers count
+                    final types selType = t;
+                    String duesPlate = (selectedvehicle != null && !selectedvehicle.trim().isEmpty())
+                            ? selectedvehicle.trim() : memberno.getText().toString().trim();
+                    if (isOffloadType(selType) && outstandingDues(duesPlate) > 0) {
+                        new CheckDues(selType, duesPlate).executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+                        return;
+                    }
+                    commitTransaction(selType);
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                    Toast.makeText(getApplicationContext(), ex.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
+    /** Builds, de-duplicates and saves the picked transaction, then refreshes the list. */
+    private void commitTransaction(types sel){
+        t = sel;
+        try {
                     cdt = Calendar.getInstance();
                     SimpleDateFormat df = new SimpleDateFormat("dd-MM-yyyy");
                     final String formattedDate = df.format(cdt.getTime());
@@ -725,9 +902,8 @@ else
                     ex.printStackTrace();
                     Toast.makeText(getApplicationContext(), ex.getMessage(), Toast.LENGTH_LONG).show();
                 }
-            }
-        });
     }
+
     private static final int PERMISSION_REQUEST_CODE = 200;
     private  boolean checkPermission(transaction c) {
 

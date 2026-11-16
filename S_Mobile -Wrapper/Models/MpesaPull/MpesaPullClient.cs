@@ -2,25 +2,34 @@ using Newtonsoft.Json;
 using RestSharp;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 
 namespace S_Mobile.Models.MpesaPull
 {
     /// <summary>
-    /// Safaricom Daraja Pull Transactions API client (production).
+    /// Safaricom Daraja Pull Transactions API client.
     /// "Register" is a one-time call per shortcode; "Query" retrieves C2B transactions
     /// for a period (last 48 hours) so missed transactions can be recovered/reconciled.
     /// </summary>
     public class MpesaPullClient
     {
-        private const string BaseUrl = "https://api.safaricom.co.ke";
+        private const string ProductionUrl = "https://api.safaricom.co.ke";
+        private const string SandboxUrl = "https://sandbox.safaricom.co.ke";
+
+        /// <summary>Safety cap on QueryAll pagination.</summary>
+        private const int MaxPages = 50;
+
+        private readonly string baseUrl;
         private string accessToken;
 
-        public MpesaPullClient(string consumerKey, string consumerSecret)
+        public MpesaPullClient(string consumerKey, string consumerSecret, bool sandbox = false)
         {
             ConsumerKey = consumerKey;
             ConsumerSecret = consumerSecret;
+            Sandbox = sandbox;
+            baseUrl = sandbox ? SandboxUrl : ProductionUrl;
         }
 
         /// <summary>Consumer key from the Daraja app that owns the shortcode.</summary>
@@ -29,6 +38,9 @@ namespace S_Mobile.Models.MpesaPull
         /// <summary>Consumer secret from the Daraja app that owns the shortcode.</summary>
         public string ConsumerSecret { get; private set; }
 
+        /// <summary>True when the client talks to sandbox.safaricom.co.ke.</summary>
+        public bool Sandbox { get; private set; }
+
         /// <summary>Gets an OAuth access token (valid ~1 hour).</summary>
         public Logging.Results<string> Auth()
         {
@@ -36,7 +48,7 @@ namespace S_Mobile.Models.MpesaPull
             var results = new Logging.Results<string>();
             try
             {
-                var client = new RestClient(new RestClientOptions(BaseUrl) { MaxTimeout = 60000 });
+                var client = new RestClient(new RestClientOptions(baseUrl) { MaxTimeout = 60000 });
                 var request = new RestRequest("/oauth/v1/generate", Method.Get);
                 request.AddQueryParameter("grant_type", "client_credentials");
                 request.AddHeader("Authorization", "Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(ConsumerKey + ":" + ConsumerSecret)));
@@ -89,7 +101,7 @@ namespace S_Mobile.Models.MpesaPull
                     }
                 }
 
-                var client = new RestClient(new RestClientOptions(BaseUrl) { MaxTimeout = 60000 });
+                var client = new RestClient(new RestClientOptions(baseUrl) { MaxTimeout = 60000 });
                 var request = new RestRequest("/pulltransactions/v1/register", Method.Post);
                 request.AddHeader("Authorization", "Bearer " + accessToken);
                 request.AddHeader("Content-Type", "application/json");
@@ -102,14 +114,30 @@ namespace S_Mobile.Models.MpesaPull
                 });
 
                 var response = client.Execute(request);
-                if (response.StatusCode == HttpStatusCode.OK)
+                var body = string.IsNullOrEmpty(response.Content)
+                    ? null
+                    : JsonConvert.DeserializeObject<PullRegisterResponse>(response.Content);
+
+                if (response.StatusCode != HttpStatusCode.OK || body == null)
                 {
-                    results.Contents = JsonConvert.DeserializeObject<PullRegisterResponse>(response.Content);
+                    results.Code = -1;
+                    results.Desc = string.Format("Register failed (HTTP {0}): {1}", (int)response.StatusCode, response.Content);
+                    return results;
+                }
+
+                results.Contents = body;
+                if (body.ResponseStatus == "1000")
+                {
+                    results.Desc = "Shortcode registered successfully.";
+                }
+                else if (body.ResponseStatus == "1001")
+                {
+                    results.Desc = "Shortcode was already registered.";
                 }
                 else
                 {
                     results.Code = -1;
-                    results.Desc = string.Format("Register failed (HTTP {0}): {1}", (int)response.StatusCode, response.Content);
+                    results.Desc = string.Format("Register returned {0}: {1}", body.ResponseStatus, body.ResponseDescription);
                 }
             }
             catch (Exception ex)
@@ -138,37 +166,121 @@ namespace S_Mobile.Models.MpesaPull
                     }
                 }
 
-                var client = new RestClient(new RestClientOptions(BaseUrl) { MaxTimeout = 60000 });
+                var client = new RestClient(new RestClientOptions(baseUrl) { MaxTimeout = 60000 });
                 var request = new RestRequest("/pulltransactions/v1/query", Method.Post);
                 request.AddHeader("Authorization", "Bearer " + accessToken);
                 request.AddHeader("Content-Type", "application/json");
                 request.AddJsonBody(new
                 {
                     ShortCode = shortCode,
-                    StartDate = startDate.ToString("yyyy-MM-dd HH:mm:ss"),
-                    EndDate = endDate.ToString("yyyy-MM-dd HH:mm:ss"),
+                    StartDate = startDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                    EndDate = endDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                     OffSetValue = offset
                 });
 
                 var response = client.Execute(request);
-                if (response.StatusCode == HttpStatusCode.OK)
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    results.Contents = JsonConvert.DeserializeObject<PullQueryResponse>(response.Content);
-                    if (results.Contents == null)
+                    accessToken = null; // token expired - next call re-authenticates
+                }
+
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    results.Code = -1;
+                    results.Desc = string.Format("Query failed (HTTP {0}): {1}", (int)response.StatusCode, response.Content);
+                    return results;
+                }
+
+                var parsed = string.IsNullOrEmpty(response.Content)
+                    ? null
+                    : JsonConvert.DeserializeObject<PullQueryResponse>(response.Content);
+
+                if (parsed == null)
+                {
+                    results.Code = -1;
+                    results.Desc = "Empty query response.";
+                    return results;
+                }
+
+                results.Contents = parsed;
+                if (parsed.ResponseCode == "1000")
+                {
+                    results.Desc = string.Format("{0} transaction(s) pulled.", parsed.Transactions.Count);
+                }
+                else if (parsed.ResponseCode == "1001")
+                {
+                    // 1001 = no transactions for the selected period.
+                    if (parsed.Response == null)
                     {
-                        results.Code = -1;
-                        results.Desc = "Empty query response.";
+                        parsed.Response = new List<List<PullTransaction>>();
                     }
+                    results.Desc = "No transactions available for the selected period (1001).";
                 }
                 else
                 {
-                    if (response.StatusCode == HttpStatusCode.Unauthorized)
-                    {
-                        accessToken = null; // token expired - next call re-authenticates
-                    }
                     results.Code = -1;
-                    results.Desc = string.Format("Query failed (HTTP {0}): {1}", (int)response.StatusCode, response.Content);
+                    results.Desc = string.Format("Pull query returned {0}: {1}", parsed.ResponseCode, parsed.ResponseMessage);
+                    Logging.Logging.LogEntryOnFile(string.Format("MpesaPull query error {0} for {1}: {2}",
+                        parsed.ResponseCode, shortCode, parsed.ResponseMessage));
                 }
+            }
+            catch (Exception ex)
+            {
+                results.Code = -1;
+                results.Desc = ex.Message;
+                Logging.Logging.ReportError(ex);
+            }
+            return results;
+        }
+
+        /// <summary>
+        /// Queries every page of a window (the API pages with OffSetValue = row offset)
+        /// and returns the flattened list of transactions.
+        /// </summary>
+        public Logging.Results<List<PullTransaction>> QueryAll(string shortCode, DateTime startDate, DateTime endDate)
+        {
+            var results = new Logging.Results<List<PullTransaction>>();
+            var all = new List<PullTransaction>();
+            var pages = 0;
+            var offset = 0;
+            var lastFirstId = (string)null;
+
+            try
+            {
+                for (var page = 0; page < MaxPages; page++)
+                {
+                    var query = Query(shortCode, startDate, endDate, offset.ToString(CultureInfo.InvariantCulture));
+                    if (query.Code != 0)
+                    {
+                        results.Code = query.Code;
+                        results.Desc = query.Desc;
+                        return results;
+                    }
+
+                    var rows = query.Contents.Transactions;
+                    if (rows.Count == 0)
+                    {
+                        break;
+                    }
+
+                    // Guard against a server that ignores OffSetValue and repeats page 0.
+                    var firstId = rows[0].transactionId ?? string.Empty;
+                    if (lastFirstId != null && string.Equals(lastFirstId, firstId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Logging.Logging.LogEntryOnFile(string.Format(
+                            "MpesaPull: offset {0} for {1} returned the same first transaction ({2}); stopping pagination.",
+                            offset, shortCode, firstId));
+                        break;
+                    }
+
+                    lastFirstId = firstId;
+                    all.AddRange(rows);
+                    pages++;
+                    offset += rows.Count;
+                }
+
+                results.Contents = all;
+                results.Desc = string.Format("{0} transaction(s) pulled in {1} page(s).", all.Count, pages);
             }
             catch (Exception ex)
             {
@@ -191,20 +303,20 @@ namespace S_Mobile.Models.MpesaPull
         [JsonProperty("ResponseRefID")]
         public string ResponseRefId { get; set; }
 
-        [JsonProperty("Response Status")]
+        [JsonProperty("ResponseStatus")]
         public string ResponseStatus { get; set; }
 
         [JsonProperty("ShortCode")]
         public string ShortCode { get; set; }
 
-        [JsonProperty("Response Description")]
+        [JsonProperty("ResponseDescription")]
         public string ResponseDescription { get; set; }
     }
 
     public class PullQueryResponse
     {
-        [JsonProperty("RequestID")]
-        public string RequestId { get; set; }
+        [JsonProperty("ResponseRefID")]
+        public string ResponseRefId { get; set; }
 
         [JsonProperty("ResponseCode")]
         public string ResponseCode { get; set; }

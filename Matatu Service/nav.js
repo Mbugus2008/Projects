@@ -16,10 +16,12 @@
     home: "<svg viewBox='0 0 24 24'><path d='M4 10.6 12 3.8l8 6.8' fill='none' stroke='#2E75B6' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'/><path d='M6 9.4V20h12V9.4' fill='none' stroke='#2E75B6' stroke-width='2.3' stroke-linejoin='round'/><path d='M10 20v-5.2h4V20z' fill='#4C9AFF'/></svg>",
     bars: "<svg viewBox='0 0 24 24'><rect x='3' y='12' width='4.6' height='8' rx='1' fill='#8FAADC'/><rect x='9.7' y='6.5' width='4.6' height='13.5' rx='1' fill='#2E75B6'/><rect x='16.4' y='9.5' width='4.6' height='10.5' rx='1' fill='#4C9AFF'/></svg>",
     pin: "<svg viewBox='0 0 24 24'><path d='M12 22s-7-6.4-7-11.4a7 7 0 0 1 14 0C19 15.6 12 22 12 22z' fill='#E8503A'/><circle cx='12' cy='10.4' r='2.6' fill='#fff'/></svg>",
-    users: "<svg viewBox='0 0 24 24'><circle cx='16.8' cy='9.2' r='2.8' fill='#8FAADC'/><path d='M16 14c3.4 0 5.8 2.3 5.8 6h-5.6z' fill='#8FAADC'/><circle cx='9' cy='7.8' r='3.8' fill='#2E75B6'/><path d='M2.6 20c0-3.6 2.9-5.9 6.4-5.9s6.4 2.3 6.4 5.9z' fill='#2E75B6'/></svg>"
+    users: "<svg viewBox='0 0 24 24'><circle cx='16.8' cy='9.2' r='2.8' fill='#8FAADC'/><path d='M16 14c3.4 0 5.8 2.3 5.8 6h-5.6z' fill='#8FAADC'/><circle cx='9' cy='7.8' r='3.8' fill='#2E75B6'/><path d='M2.6 20c0-3.6 2.9-5.9 6.4-5.9s6.4 2.3 6.4 5.9z' fill='#2E75B6'/></svg>",
+    chart: "<svg viewBox='0 0 24 24'><path d='M4 19.4h16' stroke='#2E75B6' stroke-width='2.2' stroke-linecap='round'/><path d='M6.6 16.4V11' stroke='#8FAADC' stroke-width='4' stroke-linecap='round'/><path d='M12 16.4V6.2' stroke='#2E75B6' stroke-width='4' stroke-linecap='round'/><path d='M17.4 16.4V9.2' stroke='#4C9AFF' stroke-width='4' stroke-linecap='round'/></svg>"
   };
   var PAGES = [
     ["dashboard.html", "Dashboard", "home"],
+    ["analytics.html", "Analytics", "chart"],
     ["fleetreport.html", "Fleet report", "bars"],
     ["routes.html", "Route analysis", "pin"],
     ["agentsystems.html", "Agent Summary", "users"]

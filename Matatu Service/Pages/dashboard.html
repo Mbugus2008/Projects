@@ -707,6 +707,7 @@
     saveSharedFilters();
   }
 
+
   function renderSimple(tableId, emptyId, map, nameOf, grandTotal, splitMap, routeOf){
     var table = document.getElementById(tableId);
     var tb = document.querySelector("#" + tableId + " tbody");
@@ -1402,8 +1403,9 @@
     chev.textContent = "\u25BE";
     h2.insertBefore(chev, h2.firstChild);
     h2.classList.add("clk");
-    sec.classList.add("collapsed");
-    chev.textContent = "\u25B8";
+    var startOpen = sec.hasAttribute("data-open");
+    sec.classList.toggle("collapsed", !startOpen);
+    chev.textContent = startOpen ? "\u25BE" : "\u25B8";
     h2.addEventListener("click", function(ev){
       if(ev.target && ev.target.closest && ev.target.closest("button,a,input")) return; // keep Export / More working
       var col = sec.classList.toggle("collapsed");

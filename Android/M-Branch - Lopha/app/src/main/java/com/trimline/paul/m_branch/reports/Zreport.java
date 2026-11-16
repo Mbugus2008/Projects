@@ -1,19 +1,5 @@
 package com.trimline.paul.m_branch.reports;
 
-import android.app.DatePickerDialog;
-import android.os.Bundle;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
-
-import com.trimline.paul.m_branch.DB;
-import com.trimline.paul.m_branch.R;
-import com.trimline.paul.m_branch.transaction;
-
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -23,6 +9,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import javax.swing.text.View;
+
+import com.trimline.paul.m_branch.DB;
 
 public class Zreport extends AppCompatActivity {
 

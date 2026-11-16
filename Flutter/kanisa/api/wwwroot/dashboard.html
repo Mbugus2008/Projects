@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dashboard &middot; Kanisa API</title>
+  <link rel="stylesheet" href="/assets/site.css" />
+  <style>
+    .tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+    .tile .label { font-size: 12.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
+    .tile .value { font-size: 30px; font-weight: 700; line-height: 1.2; margin-top: 4px; }
+    .tile .hint { font-size: 12.5px; color: var(--muted); }
+
+    .bar-row { display: grid; grid-template-columns: 150px 1fr 60px; gap: 10px; align-items: center; padding: 5px 0; font-size: 13.5px; }
+    .bar { background: #eef2f7; border-radius: 999px; height: 10px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), var(--accent)); }
+    .bar-row .count { text-align: right; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div>
+        <h1>Dashboard</h1>
+        <p>Member statistics &mdash; computed live from Business Central</p>
+      </div>
+      <nav class="site">
+        <a href="/">Home</a>
+        <a href="/dashboard.html" class="active">Dashboard</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="card" style="margin-bottom:18px">
+      <div class="row">
+        <button id="refresh">Refresh</button>
+        <span id="stamp" class="badge"></span>
+      </div>
+    </div>
+
+    <div class="tiles" id="tiles">
+      <div class="tile"><div class="label">Total members</div><div class="value" id="total">&mdash;</div></div>
+      <div class="tile"><div class="label">In districts</div><div class="value" id="inDistricts">&mdash;</div></div>
+      <div class="tile"><div class="label">No district</div><div class="value" id="unassigned">&mdash;</div></div>
+      <div class="tile"><div class="label">Districts</div><div class="value" id="districtCount">&mdash;</div></div>
+    </div>
+
+    <h2>District membership</h2>
+    <div class="card">
+      <div id="districts"><span class="badge">loading…</span></div>
+    </div>
+  </main>
+
+  <footer class="site">
+    PCEA Kirigiti &middot; member statistics
+  </footer>
+
+  <script src="/assets/app.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function renderDistricts(items, total) {
+      const host = $('districts');
+      host.innerHTML = '';
+
+      const max = items.reduce((m, x) => Math.max(m, x.count), 0) || 1;
+
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'bar-row';
+
+        const name = document.createElement('div');
+        name.textContent = item.code;
+
+        const bar = document.createElement('div');
+        bar.className = 'bar';
+        const fill = document.createElement('span');
+        fill.style.width = `${Math.max(2, (item.count / max) * 100)}%`;
+        bar.appendChild(fill);
+
+        const count = document.createElement('div');
+        count.className = 'count';
+        count.textContent = `${item.count} (${item.percentage}%)`;
+
+        row.append(name, bar, count);
+        host.appendChild(row);
+      }
+
+      const note = document.createElement('p');
+      note.style.marginTop = '10px';
+      note.textContent = `Total ${total} members across ${items.length} districts.`;
+      host.appendChild(note);
+    }
+
+    async function load() {
+      try {
+        const result = await api('/api/dashboard/member-stats');
+
+        if (!result.ok || !result.body?.Contents) return;
+
+        const stats = result.body.Contents;
+        $('total').textContent = stats.totalMembers;
+        $('inDistricts').textContent = stats.totalInDistricts;
+        $('unassigned').textContent = stats.unassignedDistrict;
+        $('districtCount').textContent = stats.districts.length;
+        $('stamp').textContent = 'updated ' + new Date(stats.generatedAt).toLocaleTimeString();
+
+        renderDistricts(stats.districts, stats.totalMembers);
+      } catch (error) {
+        setError('districts', String(error));
+      }
+    }
+
+    $('refresh').addEventListener('click', load);
+
+    load();
+  </script>
+</body>
+</html>

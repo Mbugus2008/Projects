@@ -1,40 +1,19 @@
 package com.trimline.paul.m_branch.reports;
 
-import android.app.DatePickerDialog;
-import android.app.ProgressDialog;
-import android.content.Context;
-import android.os.AsyncTask;
-import android.os.Build;
-import android.os.Bundle;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
-import android.util.Log;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseExpandableListAdapter;
-import android.widget.Button;
-import android.widget.DatePicker;
-import android.widget.ExpandableListView;
-import android.widget.ImageView;
-import android.widget.TextView;
-
-
-import com.trimline.paul.m_branch.DB;
-import com.trimline.paul.m_branch.Myvariables;
-import com.trimline.paul.m_branch.R;
-import com.trimline.paul.m_branch.summaries;
-import com.trimline.paul.m_branch.transaction;
-import com.trimline.paul.m_branch.types;
-
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.List;
-
 import java.util.stream.Collectors;
+
+import javax.naming.Context;
+import javax.swing.text.View;
+import javax.swing.text.html.ImageView;
+
+import com.trimline.paul.m_branch.DB;
+import com.trimline.paul.m_branch.Myvariables;
 
 public class receipts extends AppCompatActivity implements
         View.OnClickListener {

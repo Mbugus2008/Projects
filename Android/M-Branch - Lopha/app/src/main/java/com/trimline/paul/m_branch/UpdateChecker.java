@@ -1,26 +1,12 @@
 package com.trimline.paul.m_branch;
 
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
-import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.net.Uri;
-import android.os.AsyncTask;
-import android.os.Build;
-import android.provider.Settings;
-import android.util.Log;
-import android.widget.Toast;
-
-import androidx.core.content.FileProvider;
-
-import com.google.gson.Gson;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+
+import com.trimline.paul.m_branch.Settings;
 
 /**
  * Silent self-update for sideloaded installs.

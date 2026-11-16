@@ -1,28 +1,15 @@
 package com.trimline.paul.m_branch.reports;
 
-import android.content.Context;
-import android.os.Bundle;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.widget.Toolbar;
-import android.util.Log;
-import android.view.LayoutInflater;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.BaseExpandableListAdapter;
-import android.widget.ExpandableListView;
-import android.widget.ImageView;
-import android.widget.TextView;
-
-
-import com.trimline.paul.m_branch.DB;
-import com.trimline.paul.m_branch.R;
-import com.trimline.paul.m_branch.summaries;
-import com.trimline.paul.m_branch.transaction;
-import com.trimline.paul.m_branch.tsummary;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+
+import javax.naming.Context;
+import javax.swing.text.View;
+import javax.swing.text.html.ImageView;
+
+import com.trimline.paul.m_branch.DB;
+import com.trimline.paul.m_branch.reports.dailysummary.ExpandableListAdapter;
 
 public class dailysummary extends AppCompatActivity {
     ExpandableListAdapter listAdapter;

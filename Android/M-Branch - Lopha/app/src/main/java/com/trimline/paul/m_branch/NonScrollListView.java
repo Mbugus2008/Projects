@@ -1,8 +1,7 @@
 package com.trimline.paul.m_branch;
 
-import android.content.Context;
-import android.util.AttributeSet;
-import android.widget.ListView;
+import javax.naming.Context;
+import javax.swing.text.html.ListView;
 
 /**
  * ListView that measures itself to fit all of its rows, so it can live inside a

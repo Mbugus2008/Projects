@@ -1,21 +1,5 @@
 package com.trimline.paul.m_branch.teller;
 
-import android.content.Intent;
-import android.os.Bundle;
-import android.util.Log;
-import android.view.View;
-import android.widget.ArrayAdapter;
-
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.databinding.DataBindingUtil;
-
-
-import com.google.android.material.snackbar.Snackbar;
-import com.trimline.paul.m_branch.R;
-
-
-import com.trimline.paul.m_branch.enums.transaction_Type;
-
 import java.util.Arrays;
 import java.util.stream.Collectors;
 

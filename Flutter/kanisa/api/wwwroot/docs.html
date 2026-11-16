@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>API reference &middot; Kanisa API</title>
+  <link rel="stylesheet" href="/assets/site.css" />
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <div>
+        <h1>API reference</h1>
+        <p>All routes expect <code class="inline" style="background:rgba(255,255,255,.2);color:#fff">X-Client-Identifier: kirigiti</code></p>
+      </div>
+      <nav class="site">
+        <a href="/">Home</a>
+        <a href="/dashboard.html">Dashboard</a>
+        <a href="/status.html">Status &amp; tools</a>
+        <a href="/docs.html" class="active">API reference</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <label for="tenant">Tenant used in the samples below</label>
+      <input id="tenant" data-tenant-input value="kirigiti" style="max-width:280px" />
+    </div>
+
+    <h2>Members</h2>
+    <table>
+      <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/customer?phoneNo=</code></td>
+            <td>Find a member by phone (last 9 digits). No match returns <code class="inline">Contents: null</code>.</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/register-customer</code></td>
+            <td>Create or update a member. Send <code class="inline">Key</code> to update, omit it to create.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/household-members?primaryNo=</code></td>
+            <td>Spouse and children of a household head (uses <code class="inline">Household_Primary_No</code>).</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/members?district=</code></td>
+            <td>All members, optionally filtered by district code.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/dashboard/member-stats</code></td>
+            <td>Totals per district &mdash; the figures shown on <a href="/dashboard.html">Dashboard</a>.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Catalogue</h2>
+    <table>
+      <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/voteheads</code></td><td>Active giving categories.</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/dimensions</code></td><td>Districts and groups (the app hides <code class="inline">LCC</code>).</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/events</code></td><td>Church events.</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/sermons</code></td><td>Recorded sermons.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Payments</h2>
+    <table>
+      <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/pushstk</code></td>
+            <td>M-Pesa STK push. Fields: <code class="inline">Mobile</code>, <code class="inline">Document_No</code>,
+              <code class="inline">Amount</code>, <code class="inline">Description</code>.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/stkstatus?checkoutRequestID=</code></td>
+            <td>Poll the STK result: <code class="inline">Pending</code> / <code class="inline">Success</code> /
+              <code class="inline">Cancelled</code> / <code class="inline">Failed</code>.</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/addpayment</code></td>
+            <td>Records the payment document and the per-vote-head split after a successful push.</td></tr>
+        <tr><td><span class="method">GET</span></td><td><code class="inline">/api/payments/history?customerNo=&amp;limit=&amp;offset=</code></td>
+            <td>Payment history, newest first (accepts a member number or a phone number).</td></tr>
+        <tr><td><span class="method post">POST</span></td><td><code class="inline">/api/payments/submit</code></td>
+            <td>Cash / bank / manual M-Pesa payment.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Samples</h2>
+
+    <h3>Member lookup</h3>
+    <pre>curl -X POST "https://kanisa.trimline.co.ke/api/customer?phoneNo=0710563359" \
+  -H "X-Client-Identifier: kirigiti"</pre>
+    <pre style="margin-top:10px">{
+  "Code": 0,
+  "Desc": "Successful",
+  "Contents": {
+    "Key": "24;EgAAAAJ7/0QAMAAwADIANgAw8;124285810;",
+    "No": "D00260",
+    "Name": "Paul Njoroge",
+    "Phone_No": "254710563359",
+    "Global_Dimension_1_Code": "BETHANY",
+    "Confirmed": false,
+    "Gender": 1,
+    "Relationship": 0,
+    "MembersGroups": [
+      { "Customer": "D00260", "Global_Dimension_2_Code": "EVANGELISM" },
+      { "Customer": "D00260", "Global_Dimension_2_Code": "GUILD" }
+    ]
+  }
+}</pre>
+
+    <h3>Household</h3>
+    <pre>curl "https://kanisa.trimline.co.ke/api/household-members?primaryNo=D00260" \
+  -H "X-Client-Identifier: kirigiti"</pre>
+
+    <h3>Payment history</h3>
+    <pre>curl "https://kanisa.trimline.co.ke/api/payments/history?customerNo=D00260&amp;limit=5" \
+  -H "X-Client-Identifier: kirigiti"</pre>
+
+    <h2>Conventions</h2>
+    <dl class="kv">
+      <dt>Envelope</dt><dd><code class="inline">{ "Code": 0, "Desc": "Successful", "Contents": ... }</code></dd>
+      <dt>Errors</dt><dd><code class="inline">Code: -1</code> with a <code class="inline">Desc</code>; HTTP 400 for a bad request or unknown tenant.</dd>
+      <dt>Gender</dt><dd><code class="inline">0</code> blank, <code class="inline">1</code> male, <code class="inline">2</code> female.</dd>
+      <dt>Relationship</dt><dd><code class="inline">0</code> primary, <code class="inline">1</code> spouse, <code class="inline">2</code> child.</dd>
+      <dt>Dates</dt><dd>ISO 8601 UTC, e.g. <code class="inline">1989-01-01T00:00:00Z</code>.</dd>
+      <dt>Nulls</dt><dd>Empty fields are omitted from the JSON.</dd>
+    </dl>
+  </main>
+
+  <footer class="site">Kanisa API &middot; ASP.NET Core on IIS &middot; kanisa.trimline.co.ke</footer>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>

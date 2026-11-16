@@ -1,5 +1,6 @@
 using Matatu_Dashboard.Services;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,12 +32,55 @@ if (!app.Environment.IsDevelopment())
     // visitors to the HTTPS copy of this site.
 }
 
-app.UseHttpsRedirection();
+// Plain HTTP is redirected to HTTPS - except the ACME challenge path, whose certificate does
+// not exist yet (redirecting it guarantees validation fails and no certificate is ever issued).
+//
+// UseHttpsRedirection() cannot be used here: the site is published on two https bindings
+// (443 for cityhoppa.trimline.co.ke, 8094 for services.trimline.co.ke), so the framework
+// reports "Cannot determine the https port ... multiple values were found" and every plain
+// HTTP request returns 500. The port map makes the pairing explicit and configurable.
+var httpPortMap = builder.Configuration.GetSection("HttpRedirection:PortMap")
+    .Get<Dictionary<string, int>>() ?? new Dictionary<string, int>();
+
+app.Use(async (context, next) =>
+{
+    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/.well-known"))
+    {
+        var requestPort = context.Request.Host.Port ?? 80;
+        var httpsPort = httpPortMap.TryGetValue(requestPort.ToString(), out var mapped) ? mapped : 443;
+        var host = context.Request.Host.Host;
+        var authority = httpsPort == 443 ? host : $"{host}:{httpsPort}";
+
+        context.Response.Redirect($"https://{authority}{context.Request.Path}{context.Request.QueryString}", permanent: false);
+        return;
+    }
+
+    await next();
+});
+
 app.UseRouting();
 
 app.UseAuthorization();
 
 // Serve raw files (e.g. APK downloads) from wwwroot with correct MIME type
+// ACME HTTP-01 challenges are extension-less files in .well-known/acme-challenge, and the
+// static file handler refuses anything it has no MIME mapping for - which made every
+// certificate validation come back 404. Scope the exception to .well-known only.
+var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+var acmePath = Path.Combine(webRoot, ".well-known");
+
+// PhysicalFileProvider needs the folder to exist, and win-acme deletes it after a run.
+try { Directory.CreateDirectory(acmePath); }
+catch (Exception ex) { app.Logger.LogWarning(ex, "Could not create the ACME challenge folder at {Path}.", acmePath); }
+
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new PhysicalFileProvider(acmePath),
+    RequestPath = "/.well-known",
+    ServeUnknownFileTypes = true,
+    DefaultContentType = "text/plain"
+});
+
 var staticProvider = new FileExtensionContentTypeProvider();
 staticProvider.Mappings[".apk"] = "application/vnd.android.package-archive";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticProvider });

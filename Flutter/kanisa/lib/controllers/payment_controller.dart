@@ -459,10 +459,13 @@ class PaymentController extends GetxController {
     return cleaned;
   }
 
-  /// Generate payment reference
+  /// Generate payment reference.
+  ///
+  /// Daraja caps the STK AccountReference at 12 characters, so this must stay short:
+  /// "KNS" + base36 of the epoch-milliseconds (8 chars) = 11 characters.
   String _generateReference() {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    return 'KNS$timestamp';
+    return 'KNS${timestamp.toRadixString(36).toUpperCase()}';
   }
 
   /// Get vote heads by category

@@ -28,7 +28,7 @@ lib/
 ## Essential Development Patterns
 
 ### 1. API Communication
-- Base URL: `https://trimline.co.ke:4001/api` (see `ApiClient` class) - TLS binding of the API; cleartext traffic is disabled
+- Base URL: `https://kanisa.trimline.co.ke/api` (see `ApiClient` class) - TLS-only; cleartext traffic is disabled. The legacy wrapper at `https://trimline.co.ke:4001/api` still runs but is being retired
 - All requests include custom header: `X-Client-Identifier: "kirigiti"`
 - Use `postdata()` method for both GET and POST operations
 - API responses wrapped in `Results<T>` objects with `Code`, `Desc`, and `Contents`

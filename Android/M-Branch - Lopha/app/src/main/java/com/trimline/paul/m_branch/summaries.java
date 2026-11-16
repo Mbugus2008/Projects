@@ -1,15 +1,5 @@
 package com.trimline.paul.m_branch;
 
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothSocket;
-import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.Color;
-import android.os.Handler;
-import android.os.ParcelUuid;
-import android.util.Log;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
@@ -18,14 +8,9 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.logging.Handler;
 
-import static com.trimline.paul.m_branch.summaries.printer.printThread;
-import static com.trimline.paul.m_branch.summaries.printer.printerdevice;
-
-import static com.trimline.paul.m_branch.summaries.printer.printerout;
-import static com.trimline.paul.m_branch.summaries.printer.printersock;
-
-import com.google.gson.Gson;
+import com.trimline.paul.m_branch.summaries.Printerthread;
 
 
 /**

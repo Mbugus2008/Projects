@@ -1,14 +1,5 @@
 package com.trimline.paul.m_branch;
 
-import android.content.SharedPreferences;
-import android.net.Uri;
-import android.text.TextUtils;
-import android.util.Log;
-
-import com.google.gson.GsonBuilder;
-import com.trimline.paul.m_branch.jsonhandlers.Doublserializer;
-import com.trimline.paul.m_branch.jsonhandlers.UnparseableDateHandler;
-
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
 import java.io.InputStream;

@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>METROTRANS SACCO - Analytics</title>
+<link rel="icon" type="image/png" href="../logo.png">
+<link rel="apple-touch-icon" href="../logo.png">
+<style>
+  :root{
+    --brand:#1F3863; --brand2:#2E5190; --accent:#C0243F; --ink:#1B2431; --muted:#6B7280;
+    --bg:#F4F6F9; --card:#FFFFFF; --line:#E3E6ED; --green:#2E7D32; --red:#C0243F;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,"Segoe UI",Roboto,Arial,sans-serif}
+  header{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;padding:14px 22px;
+         display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;
+         box-shadow:0 2px 10px rgba(31,56,99,.28)}
+  .brand{display:flex;flex-direction:column}
+  .brand b{font-size:20px;letter-spacing:.5px}
+  .brand span{font-size:12px;opacity:.9}
+  .ribbon{background:#F6F8FB;border-bottom:1px solid var(--line);box-shadow:0 2px 6px rgba(16,24,40,.06);
+          display:flex;padding:6px 10px;flex-wrap:wrap;align-items:center;gap:8px}
+  .ribbon .sep{width:1px;height:26px;background:#E1E6EF;margin:0 4px}
+  .rbtn{border:0;background:transparent;color:var(--ink);border-radius:6px;padding:6px 10px;
+        font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+  .rbtn svg{width:18px;height:18px;flex:none}
+  .rbtn:hover{background:#E9EEF7}
+  .rbtn.active{background:#D6E3F5;color:var(--brand);box-shadow:inset 0 0 0 1px #B7C9E6}
+  .rdate{border:1px solid var(--line);border-radius:7px;padding:6px 8px;font:inherit;font-size:12.5px;background:#fff}
+  #updated{font-size:12px;color:var(--muted);margin-left:auto}
+  #error{display:none;max-width:1200px;margin:14px auto 0;padding:12px 16px;border-radius:10px;
+         background:#FDECEA;border:1px solid #F5C6C4;color:#B3261E;font-size:14px}
+  main{max-width:1200px;margin:20px auto;padding:0 16px 40px}
+  footer{max-width:1200px;margin:0 auto 30px;padding:0 16px;font-size:12px;color:var(--muted)}
+
+  /* ---- futuristic charts ---- */
+  .fxcard{position:relative;margin:0 0 18px;padding:14px 16px 10px;border-radius:18px;overflow:hidden;
+          background:radial-gradient(120% 150% at 0% 0%,rgba(46,117,182,.38),transparent 58%),
+                     radial-gradient(120% 150% at 100% 0%,rgba(122,90,248,.34),transparent 55%),
+                     linear-gradient(155deg,#0A1322 0%,#101B30 55%,#0B1526 100%);
+          border:1px solid rgba(120,170,255,.22);
+          box-shadow:0 14px 34px rgba(7,14,28,.30),inset 0 0 46px rgba(46,117,182,.10)}
+  .fxcard::after{content:"";position:absolute;left:-10%;right:-10%;top:-55%;height:80%;pointer-events:none;
+          background:conic-gradient(from 180deg,rgba(0,229,255,.18),rgba(122,90,248,.22),rgba(34,211,238,.16),rgba(0,229,255,.18));
+          filter:blur(46px);opacity:.55}
+  .fxgrid{position:absolute;inset:0;pointer-events:none;
+          background-image:linear-gradient(rgba(120,170,255,.08) 1px,transparent 1px),
+                           linear-gradient(90deg,rgba(120,170,255,.08) 1px,transparent 1px);
+          background-size:30px 30px;
+          -webkit-mask-image:radial-gradient(75% 85% at 50% 30%,#000 35%,transparent 100%);
+          mask-image:radial-gradient(75% 85% at 50% 30%,#000 35%,transparent 100%)}
+  .fxhead{position:relative;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+  .fxtitle{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;font-weight:800;color:#8FB6E8}
+  .fxsub{font-size:11.5px;color:#7FA3D0}
+  .fxkpi{display:flex;gap:22px;flex-wrap:wrap;position:relative;margin:4px 0 8px}
+  .fxkpi b{display:block;font-size:17px;color:#EAF4FF;font-variant-numeric:tabular-nums}
+  .fxkpi span{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#7FA3D0}
+  #typeChartWrap{display:flex;gap:18px;align-items:center;flex-wrap:wrap;position:relative}
+  #typeChart{flex:0 0 230px;max-width:100%}
+  #typeChart svg{width:100%;height:auto;display:block}
+  #typeChart circle[data-len]{transition:stroke-dasharray .9s cubic-bezier(.22,.9,.24,1)}
+  .fxlegend{flex:1;min-width:220px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:6px 16px}
+  .fxlegend .lg{display:flex;align-items:center;gap:8px;font-size:12px;color:#CFE2FA;min-width:0}
+  .fxlegend .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  .fxlegend .nm2{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fxlegend b{font-variant-numeric:tabular-nums;color:#EAF4FF}
+  .fxlegend i{font-style:normal;color:#7FA3D0;font-size:11px;font-variant-numeric:tabular-nums}
+  #trendChartWrap{position:relative}
+  #trendChart svg{display:block;width:100%;height:auto}
+  .fxempty{position:relative;color:#7FA3D0;font-size:13px;padding:26px 6px}
+  /* ---- expected vs collected ---- */
+  #expTable{position:relative;overflow-x:auto;margin-top:2px}
+  .fxtbl{min-width:660px;display:flex;flex-direction:column;gap:3px}
+  .fxrow{display:grid;grid-template-columns:1.25fr .8fr .7fr 1fr 1fr 1fr 1.25fr;align-items:center;gap:8px;
+         padding:7px 9px;border-radius:9px;font-size:12.5px;color:#CFE2FA;font-variant-numeric:tabular-nums}
+  .fxrow>span:nth-child(n+2){text-align:right}
+  .fxrow.fxhdr{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:#7FA3D0;padding:0 9px 1px}
+  .fxrow.body{background:rgba(120,170,255,.05);border:1px solid rgba(120,170,255,.13)}
+  .fxrow.total{background:rgba(120,170,255,.13);border:1px solid rgba(120,170,255,.26);font-weight:700;color:#EAF4FF}
+  .fxrow .nm{display:flex;align-items:center;gap:8px;color:#EAF4FF;font-weight:600;text-align:left;min-width:0}
+  .fxrow .nm i{width:8px;height:8px;border-radius:50%;flex:none}
+  .fxrow .neg{color:#FB7185}
+  .fxrow .pos{color:#34D399}
+  .covwrap{display:flex;align-items:center;gap:7px;justify-content:flex-end}
+  .cov{flex:1;min-width:32px;height:6px;border-radius:4px;background:rgba(120,170,255,.18);overflow:hidden}
+  .cov i{display:block;height:100%;border-radius:4px}
+  .covwrap b{min-width:34px;text-align:right;color:#EAF4FF;font-size:11.5px}
+  .fxnote{position:relative;margin-top:7px;font-size:11px;color:#7FA3D0}
+  .fxrow .var{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  .fxrow .var:hover{filter:brightness(1.25)}
+  .var{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+  .var:hover{filter:brightness(1.25)}
+  /* ---- variance modal ---- */
+  .fxmodal{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:18px;
+           background:rgba(5,11,22,.74);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .fxmodal[hidden]{display:none}
+  .fxmcard{width:min(780px,100%);max-height:84vh;display:flex;flex-direction:column;border-radius:16px;
+           background:linear-gradient(160deg,#0B1526,#101B30 60%,#0A1322);border:1px solid rgba(120,170,255,.28);
+           box-shadow:0 26px 64px rgba(3,8,18,.62)}
+  .fxmhead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px 4px}
+  .fxmhead b{font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:#8FB6E8;font-weight:800}
+  .fxmclose{border:0;background:rgba(120,170,255,.14);color:#EAF4FF;width:28px;height:28px;border-radius:8px;
+            font-size:17px;line-height:1;cursor:pointer;flex:none}
+  .fxmclose:hover{background:rgba(120,170,255,.28)}
+  .fxmsub{padding:0 16px 6px;font-size:11.5px;color:#7FA3D0;font-variant-numeric:tabular-nums}
+  .fxmkpi{display:flex;gap:20px;flex-wrap:wrap;padding:2px 16px 10px}
+  .fxmkpi b{display:block;font-size:15px;color:#EAF4FF;font-variant-numeric:tabular-nums}
+  .fxmkpi span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#7FA3D0}
+  .fxmbody{overflow:auto;padding:0 10px 14px}
+  .fxmrow{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;gap:8px;padding:6px 7px;border-radius:7px;
+          font-size:12.3px;color:#CFE2FA;font-variant-numeric:tabular-nums;align-items:center}
+  .fxmrow>*:nth-child(n+2){text-align:right}
+  .fxmrow.h{position:sticky;top:0;background:#0C1728;color:#7FA3D0;font-size:10px;letter-spacing:.08em;
+            text-transform:uppercase;padding:7px;z-index:2}
+  .fxmrow:not(.h):nth-child(even){background:rgba(120,170,255,.05)}
+  .fxmrow .pl{color:#EAF4FF;font-weight:600}
+  .fxmrow .na{color:#7FA3D0;font-style:italic}
+  .fxmrow .neg{color:#FB7185}
+  .fxmrow .pos{color:#34D399}
+  @media (max-width:640px){ #typeChart{flex-basis:190px} .fxcard{padding:12px 12px 8px} header{padding:12px 14px} }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><b>METROTRANS SACCO</b><span>Analytics &middot; Management &amp; KDH Offload excluded</span></div>
+</header>
+
+<div class="ribbon">
+  <input type="date" id="dateTo" class="rdate">
+  <button class="rbtn active" data-days="1"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2E75B6" stroke-width="1.9"/><path d="M3.5 9.8h17" stroke="#2E75B6" stroke-width="1.9"/><rect x="6.8" y="12.3" width="10.4" height="5.4" rx="1.2" fill="#4C9AFF"/></svg>Today</button>
+  <button class="rbtn" data-days="7"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2FA84F" stroke-width="1.9"/><path d="M3.5 9.8h17" stroke="#2FA84F" stroke-width="1.9"/><rect x="6.6" y="12" width="11" height="2.6" rx="1.3" fill="#2FA84F"/><rect x="6.6" y="15.6" width="6" height="2.6" rx="1.3" fill="#97D9AC"/></svg>7 days</button>
+  <button class="rbtn" data-days="30"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#7A5AF8" stroke-width="1.9"/><path d="M3.5 9.8h17" stroke="#7A5AF8" stroke-width="1.9"/><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#7A5AF8"/><rect x="6.6" y="15.4" width="7" height="2.4" rx="1.2" fill="#C4B5FD"/></svg>30 days</button>
+  <button class="rbtn" data-days="90"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#0E9F6E" stroke-width="1.9"/><path d="M3.5 9.8h17" stroke="#0E9F6E" stroke-width="1.9"/><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#0E9F6E"/><rect x="6.6" y="15.4" width="4" height="2.4" rx="1.2" fill="#6EE7B7"/></svg>90 days</button>
+  <span class="sep"></span>
+  <button class="rbtn" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="#2FA84F" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><polyline points="21 3.2 21 9 15.2 9"/></svg>Refresh</button>
+  <span id="updated">Loading...</span>
+</div>
+
+<div id="error"></div>
+
+<main>
+  <div class="fxcard">
+    <div class="fxgrid"></div>
+    <div class="fxhead"><span class="fxtitle">Mix by collection type</span><span class="fxsub" id="typeMixSub"></span></div>
+    <div class="fxkpi">
+      <div><span>Distinct vehicles</span><b id="kVeh">-</b></div>
+      <div><span>Line items</span><b id="kLines">-</b></div>
+    </div>
+    <div id="typeChartWrap">
+      <div id="typeChart"></div>
+      <div class="fxlegend" id="typeLegend"></div>
+    </div>
+  </div>
+
+  <div class="fxcard">
+    <div class="fxgrid"></div>
+    <div class="fxhead"><span class="fxtitle">Expected vs collected</span><span class="fxsub" id="expSub"></span></div>
+    <div class="fxkpi">
+      <div><span>Expected</span><b id="eExp">-</b></div>
+      <div><span>Collected</span><b id="eCol">-</b></div>
+      <div><span>Variance</span><b id="eVar">-</b></div>
+    </div>
+    <div id="expTable"></div>
+  </div>
+
+  <div class="fxcard">
+    <div class="fxgrid"></div>
+    <div class="fxhead"><span class="fxtitle">Collection pulse &middot; last 7 days by type</span><span class="fxsub" id="trendRange"></span></div>
+    <div class="fxkpi">
+      <div><span>7-day total</span><b id="tTot">-</b></div>
+      <div><span>Avg / day</span><b id="tAvg">-</b></div>
+      <div><span>Best day</span><b id="tBest">-</b></div>
+    </div>
+    <div id="trendChartWrap"><div id="trendChart"></div></div>
+    <div class="fxlegend" id="trendLegend" style="margin-top:10px"></div>
+  </div>
+</main>
+
+<div id="expModal" class="fxmodal" hidden>
+  <div class="fxmcard" role="dialog" aria-modal="true">
+    <div class="fxmhead"><b id="fxmTitle">Variance</b><button class="fxmclose" id="fxmClose" aria-label="Close">&times;</button></div>
+    <div class="fxmsub" id="fxmSub"></div>
+    <div class="fxmkpi">
+      <div><span>Expected</span><b id="fxmExp">-</b></div>
+      <div><span>Collected</span><b id="fxmCol">-</b></div>
+      <div><span>Variance</span><b id="fxmVar">-</b></div>
+      <div><span>Vehicles</span><b id="fxmCnt">-</b></div>
+    </div>
+    <div class="fxmbody" id="fxmBody"></div>
+  </div>
+</div>
+
+<footer>METROTRANS SACCO &middot; live data from Collect.asmx</footer>
+
+<script>
+(function(){
+  "use strict";
+  var BASE = "../Collect.asmx/";
+  var MAX_DAYS = 92;
+  var types = {};       // Type code -> Name
+  var typesLoaded = false;
+  var days = 1;         // range for the type mix (1 = the selected day)
+  var loadSeq = 0;
+
+  // display-name overrides for type codes coming from Transtypes
+  var TYPE_LABEL = { "SACCO LOANS": "Bus Loans", "SACCO LOAN": "Bus Loans" };
+  function typeLabel(code){
+    var raw = types[code] || code;
+    var key = String(raw == null ? "" : raw).trim().toUpperCase().replace(/\s+/g, " ");
+    return TYPE_LABEL[key] || raw;
+  }
+
+  // expected contribution per vehicle per day (per type); DUES comes from the vehicle master
+  var EXPECT_RATE = { "SACCO": 1000, "OPERATION": 200, "WELFARE": 200 };
+  var EXPECT_COLOR = { "SACCO": "#22D3EE", "OPERATION": "#FBBF24", "WELFARE": "#F472B6", "DUES": "#A78BFA" };
+  var vehDuesMaster = {};   // plate -> dues set on the vehicle record
+  var vehiclesLoaded = false;
+
+  function api(method, body){
+    return fetch(BASE + method, {
+      method: "POST",
+      headers: {"Content-Type": "application/x-www-form-urlencoded"},
+      body: body || "x=y"
+    }).then(function(r){
+      if(!r.ok) throw new Error("HTTP " + r.status + " from " + method);
+      return r.text();
+    }).then(function(t){ return t ? JSON.parse(t) : null; });
+  }
+
+  var ARCHIVE_CUT = new Date(2026, 0, 1);
+  function txFetch(from, to){
+    var parts = [];
+    if(from.getTime() < ARCHIVE_CUT.getTime()){
+      var aTo = new Date(Math.min(to.getTime(), ARCHIVE_CUT.getTime() - 86400000));
+      parts.push(api("Tarchive", "data=" + encodeURIComponent(JSON.stringify({firstdate: ddmm(from), LastDate: ddmm(aTo), user: ""}))));
+    }
+    if(to.getTime() >= ARCHIVE_CUT.getTime()){
+      var lFrom = new Date(Math.max(from.getTime(), ARCHIVE_CUT.getTime()));
+      parts.push(lFrom.getTime() === to.getTime()
+        ? api("GetallCollections", "data=" + encodeURIComponent(JSON.stringify({firstdate: ddmm(lFrom), user: ""})))
+        : api("GetCollections_byDates", "data=" + encodeURIComponent(JSON.stringify({firstdate: ddmm(lFrom), LastDate: ddmm(to), user: ""}))));
+    }
+    if(parts.length === 1) return parts[0];
+    return Promise.all(parts).then(function(arrs){
+      var out = [];
+      arrs.forEach(function(a){ if(a && a.length) out = out.concat(a); });
+      return out;
+    });
+  }
+
+  function fmt(n){ return (Number(n) || 0).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}); }
+  function pad(n){ return (n < 10 ? "0" : "") + n; }
+  function ddmm(d){ return pad(d.getDate()) + "-" + pad(d.getMonth()+1) + "-" + d.getFullYear(); }
+  function iso(d){ return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()); }
+  function ymd(dm){ var p = String(dm || "").split("-"); return p.length === 3 && p[2].length === 4 ? p[2] + "-" + p[1] + "-" + p[0] : ""; }
+  function fxEsc(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+  function fmtShort(v){
+    v = Number(v) || 0;
+    if(v >= 1000000) return (v / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+    if(v >= 1000) return Math.round(v / 1000) + "k";
+    return String(Math.round(v));
+  }
+
+  // SACCO / OPERATION / WELFARE stay as their own types here; only the plain MANAGEMENT type is excluded
+  var TYPE_COMBINE = {};
+  function combineType(c){ return TYPE_COMBINE[c] || c; }
+
+  var expVarState = null;   // per-vehicle expected/collected cache for the variance drill-down
+
+  function renderExpected(byType, vehDay, nDays, masterDues, vehType){
+    var host = document.getElementById("expTable");
+    if(!host) return;
+    var sub = document.getElementById("expSub");
+    var keys = Object.keys(EXPECT_RATE);
+    var expTot = 0, colTot = 0, body = "";
+
+    // vehicle-days + the dues configured on each vehicle in the master file
+    var dayKeys = Object.keys(vehDay || {});
+    var vehicleDays = 0, duesExp = 0, duesMissing = 0, duesSet = 0;
+    var per = {};
+    dayKeys.forEach(function(dk){
+      Object.keys(vehDay[dk]).forEach(function(p){
+        vehicleDays++;
+        var o = per[p] || (per[p] = {});
+        keys.forEach(function(k){ o[k] = o[k] || {e:0, c:0}; o[k].e += EXPECT_RATE[k]; });
+        var dv = Number((masterDues || {})[p]) || 0;
+        o.DUES = o.DUES || {e:0, c:0};
+        if(dv > 0){ duesExp += dv; duesSet++; o.DUES.e += dv; o.DUES.set = true; }
+        else { duesMissing++; }
+      });
+    });
+    // collected per vehicle / type
+    Object.keys(vehType || {}).forEach(function(p){
+      var o = per[p] || (per[p] = {});
+      Object.keys(vehType[p]).forEach(function(tk){
+        var kk = String(tk).toUpperCase().replace(/\s+/g, " ");
+        var key = kk === "DUES" ? "DUES" : (EXPECT_RATE[kk] ? kk : null);
+        if(!key) return;
+        o[key] = o[key] || {e:0, c:0};
+        o[key].c += vehType[p][tk] || 0;
+      });
+    });
+    expVarState = {per: per, nDays: nDays};
+
+    keys.forEach(function(k){
+      var rate = EXPECT_RATE[k];
+      var exp = vehicleDays * rate;
+      var col = 0, used = "";
+      Object.keys(byType || {}).forEach(function(bk){
+        if(String(bk).toUpperCase().replace(/\s+/g, " ") === k){ col += byType[bk].s || 0; used = typeLabel(bk); }
+      });
+      expTot += exp; colTot += col;
+      var v = col - exp;
+      var pct = exp > 0 ? (col / exp * 100) : 0;
+      var color = EXPECT_COLOR[k];
+      body += "<div class='fxrow body'>" +
+        "<span class='nm'><i style='background:" + color + ";box-shadow:0 0 8px " + color + "'></i>" + fxEsc(used || typeLabel(k)) + "</span>" +
+        "<span>" + vehicleDays + "</span>" +
+        "<span>" + fmt(rate) + "</span>" +
+        "<span>" + fmt(exp) + "</span>" +
+        "<span>" + fmt(col) + "</span>" +
+        "<span class='var " + (v < 0 ? "neg" : "pos") + "' data-k='" + k + "' title='Click to list the vehicles'>" + (v > 0 ? "+" : "") + fmt(v) + "</span>" +
+        "<span class='covwrap'><span class='cov'><i style='width:" + Math.min(100, Math.max(0, pct)).toFixed(1) + "%;background:" + color + "'></i></span><b>" + (exp > 0 ? pct.toFixed(0) + "%" : "-") + "</b></span>" +
+      "</div>";
+    });
+
+    // ---- Sacco Dues: expected = the dues set on each vehicle that collected ----
+    var duesCol = 0, duesUsed = "";
+    Object.keys(byType || {}).forEach(function(bk){
+      if(String(bk).toUpperCase().replace(/\s+/g, " ") === "DUES"){ duesCol += byType[bk].s || 0; duesUsed = typeLabel(bk); }
+    });
+    expTot += duesExp; colTot += duesCol;
+    var dv2 = duesCol - duesExp;
+    var dPct = duesExp > 0 ? (duesCol / duesExp * 100) : 0;
+    var dColor = EXPECT_COLOR.DUES;
+    body += "<div class='fxrow body'>" +
+      "<span class='nm'><i style='background:" + dColor + ";box-shadow:0 0 8px " + dColor + "'></i>" + fxEsc(duesUsed || typeLabel("DUES")) + "</span>" +
+      "<span>" + vehicleDays + "</span>" +
+      "<span title='Dues are set per vehicle'>&mdash;</span>" +
+      "<span>" + fmt(duesExp) + "</span>" +
+      "<span>" + fmt(duesCol) + "</span>" +
+      "<span class='var " + (dv2 < 0 ? "neg" : "pos") + "' data-k='DUES' title='Click to list the vehicles'>" + (dv2 > 0 ? "+" : "") + fmt(dv2) + "</span>" +
+      "<span class='covwrap'><span class='cov'><i style='width:" + Math.min(100, Math.max(0, dPct)).toFixed(1) + "%;background:" + dColor + "'></i></span><b>" + (duesExp > 0 ? dPct.toFixed(0) + "%" : "-") + "</b></span>" +
+    "</div>";
+
+    var vt = colTot - expTot;
+    var pctT = expTot > 0 ? (colTot / expTot * 100) : 0;
+    host.innerHTML =
+      "<div class='fxtbl' role='table'>" +
+        "<div class='fxrow fxhdr' role='row'>" +
+          "<span>Type</span><span>" + (nDays === 1 ? "Vehicles" : "Veh&middot;days") + "</span><span>Rate</span><span>Expected</span><span>Collected</span><span>Variance</span><span>Coverage</span>" +
+        "</div>" + body +
+        "<div class='fxrow total' role='row'>" +
+          "<span class='nm'>Total</span>" +
+          "<span>" + vehicleDays + "</span>" +
+          "<span>&mdash;</span>" +
+          "<span>" + fmt(expTot) + "</span>" +
+          "<span>" + fmt(colTot) + "</span>" +
+          "<span class='var " + (vt < 0 ? "neg" : "pos") + "' data-k='TOTAL' title='Click to list the vehicles'>" + (vt > 0 ? "+" : "") + fmt(vt) + "</span>" +
+          "<span class='covwrap'><span class='cov'><i style='width:" + Math.min(100, Math.max(0, pctT)).toFixed(1) + "%;background:#818CF8'></i></span><b>" + (expTot > 0 ? pctT.toFixed(0) + "%" : "-") + "</b></span>" +
+        "</div>" +
+      "</div>" +
+      (duesMissing ? "<div class='fxnote'>Dues amount found on " + duesSet + " of " + vehicleDays + " vehicle-day" + (vehicleDays === 1 ? "" : "s") + " &mdash; the other " + duesMissing + " have no dues set on the vehicle record and are left out of expected.</div>" : "");
+
+    var eExp = document.getElementById("eExp"), eCol = document.getElementById("eCol"), eVar = document.getElementById("eVar");
+    if(eExp) eExp.textContent = fmt(expTot);
+    if(eCol) eCol.textContent = fmt(colTot);
+    if(eVar){
+      eVar.textContent = (vt > 0 ? "+" : "") + fmt(vt);
+      eVar.style.color = vt < 0 ? "#FB7185" : "#34D399";
+      eVar.className = "var";
+      eVar.setAttribute("data-k", "TOTAL");
+      eVar.title = "Click to list the vehicles";
+    }
+    if(sub) sub.textContent = "1,000 Sacco · 200 Operation · 200 Welfare · dues per vehicle · " +
+      vehicleDays + " vehicle-day" + (vehicleDays === 1 ? "" : "s") + " over " + nDays + " day" + (nDays === 1 ? "" : "s") +
+      " · click a variance to list the vehicles";
+  }
+
+  function openVarModal(key){
+    var st = expVarState;
+    var modal = document.getElementById("expModal");
+    if(!st || !modal) return;
+    var rows = [], exp = 0, col = 0, noDues = 0;
+    Object.keys(st.per).forEach(function(p){
+      var o = st.per[p], e = 0, c = 0, na = false;
+      if(key === "TOTAL"){
+        Object.keys(EXPECT_RATE).forEach(function(k){ if(o[k]){ e += o[k].e; c += o[k].c; } });
+        if(o.DUES){ c += o.DUES.c; if(o.DUES.set) e += o.DUES.e; }
+      } else if(key === "DUES"){
+        if(!o.DUES) return;
+        c = o.DUES.c;
+        if(o.DUES.set){ e = o.DUES.e; } else { na = true; noDues++; }
+      } else {
+        if(!o[key]) return;
+        e = o[key].e; c = o[key].c;
+      }
+      if(!na) exp += e;
+      col += c;
+      rows.push({p: p, e: na ? null : e, c: c, v: na ? null : c - e});
+    });
+    rows.sort(function(a, b){
+      if(a.v === null && b.v === null) return a.p < b.p ? -1 : 1;
+      if(a.v === null) return 1;
+      if(b.v === null) return -1;
+      return a.v - b.v;
+    });
+
+    var bodyHtml = "<div class='fxmrow h'><span>Vehicle</span><span>Expected</span><span>Collected</span><span>Variance</span></div>";
+    rows.forEach(function(r){
+      var vCell = r.v === null
+        ? "<span class='na'>&mdash;</span>"
+        : "<span class='" + (r.v < 0 ? "neg" : "pos") + "'>" + (r.v > 0 ? "+" : "") + fmt(r.v) + "</span>";
+      bodyHtml += "<div class='fxmrow'>" +
+        "<span class='pl'>" + fxEsc(r.p) + "</span>" +
+        "<span>" + (r.e === null ? "<span class='na'>no dues set</span>" : fmt(r.e)) + "</span>" +
+        "<span>" + fmt(r.c) + "</span>" + vCell + "</div>";
+    });
+    if(!rows.length) bodyHtml += "<div class='fxmrow'><span class='na'>No vehicles in this range.</span></div>";
+
+    var vt = col - exp;
+    document.getElementById("fxmTitle").textContent = (key === "TOTAL" ? "All types" : typeLabel(key)) + " · vehicle variance";
+    document.getElementById("fxmSub").textContent = (st.nDays === 1 ? "1 day" : st.nDays + " days") +
+      " · sorted by variance (shortfalls first)" + (noDues ? " · " + noDues + " vehicle" + (noDues === 1 ? "" : "s") + " without a dues amount" : "");
+    document.getElementById("fxmExp").textContent = fmt(exp);
+    document.getElementById("fxmCol").textContent = fmt(col);
+    var fv = document.getElementById("fxmVar");
+    fv.textContent = (vt > 0 ? "+" : "") + fmt(vt);
+    fv.style.color = vt < 0 ? "#FB7185" : "#34D399";
+    document.getElementById("fxmCnt").textContent = rows.length;
+    document.getElementById("fxmBody").innerHTML = bodyHtml;
+    modal.hidden = false;
+    var mb = document.getElementById("fxmBody"); if(mb) mb.scrollTop = 0;
+  }
+
+  var FX = ["#22D3EE","#818CF8","#F472B6","#34D399","#FBBF24","#60A5FA","#F87171","#A78BFA","#2DD4BF","#FB7185"];
+
+  function renderTypeChart(map){
+    var host = document.getElementById("typeChart");
+    var legend = document.getElementById("typeLegend");
+    var keys = Object.keys(map || {}).filter(function(k){ return map[k] && map[k].s > 0; })
+               .sort(function(a, b){ return map[b].s - map[a].s; });
+    if(!keys.length){
+      host.innerHTML = "<div class='fxempty'>No collections in this range.</div>";
+      legend.innerHTML = "";
+      var s0 = document.getElementById("typeMixSub"); if(s0) s0.textContent = "";
+      return;
+    }
+    var total = keys.reduce(function(a, k){ return a + map[k].s; }, 0);
+    var C = 2 * Math.PI * 78;
+    var segs = [], offset = 0;
+    keys.forEach(function(k, i){
+      var v = map[k].s;
+      var len = Math.max(0, (total ? v / total : 0) * C - 2);
+      var color = FX[i % FX.length];
+      segs.push("<circle cx='110' cy='110' r='78' fill='none' stroke='" + color + "' stroke-width='22' stroke-linecap='butt' " +
+                "stroke-dasharray='0 " + C.toFixed(2) + "' data-len='" + len.toFixed(2) + "' " +
+                "stroke-dashoffset='" + (-offset).toFixed(2) + "' transform='rotate(-90 110 110)' " +
+                "style='filter:drop-shadow(0 0 6px " + color + ")'>" +
+                "<title>" + fxEsc(typeLabel(k)) + " · " + fmt(v) + "</title></circle>");
+      offset += (total ? v / total : 0) * C;
+    });
+    host.innerHTML =
+      "<svg viewBox='0 0 220 220' role='img' aria-label='Mix by collection type'>" +
+        "<circle cx='110' cy='110' r='92' fill='none' stroke='rgba(120,170,255,.12)' stroke-width='1'/>" +
+        "<circle cx='110' cy='110' r='64' fill='none' stroke='rgba(120,170,255,.12)' stroke-width='1'/>" +
+        segs.join("") +
+        "<text x='110' y='104' text-anchor='middle' fill='#EAF4FF' font-size='19' font-weight='800' font-variant-numeric='tabular-nums'>" + fxEsc(fmt(total)) + "</text>" +
+        "<text x='110' y='123' text-anchor='middle' fill='#7FA3D0' font-size='9' letter-spacing='1.8'>TOTAL</text>" +
+        "<text x='110' y='145' text-anchor='middle' fill='#9FC5F2' font-size='10'>" + keys.length + " type" + (keys.length === 1 ? "" : "s") + "</text>" +
+      "</svg>";
+    requestAnimationFrame(function(){
+      var cs = host.querySelectorAll("circle[data-len]");
+      for(var i = 0; i < cs.length; i++){
+        cs[i].setAttribute("stroke-dasharray", cs[i].getAttribute("data-len") + " " + C.toFixed(2));
+      }
+    });
+    legend.innerHTML = keys.map(function(k, i){
+      var v = map[k].s, pct = total ? (v / total * 100) : 0, color = FX[i % FX.length];
+      return "<div class='lg'><span class='dot' style='background:" + color + ";box-shadow:0 0 8px " + color + "'></span>" +
+             "<span class='nm2'>" + fxEsc(typeLabel(k)) + "</span><b>" + fxEsc(fmt(v)) + "</b><i>" +
+             pct.toFixed(pct >= 10 ? 0 : 1) + "%</i></div>";
+    }).join("");
+    var sub = document.getElementById("typeMixSub");
+    if(sub) sub.textContent = "share of " + fmt(total) + " collected";
+  }
+
+  function renderTrendChart(daysList, byType){
+    var host = document.getElementById("trendChart");
+    var legend = document.getElementById("trendLegend");
+    if(!host) return;
+    if(!daysList || !daysList.length){ host.innerHTML = ""; if(legend) legend.innerHTML = ""; return; }
+    var n = daysList.length;
+
+    // one series per type (same Management bucket as the donut)
+    var map = {};
+    daysList.forEach(function(d, di){
+      var m = byType[d] || {};
+      Object.keys(m).forEach(function(k){
+        var v = Number(m[k]) || 0;
+        if(!v) return;
+        var s = map[k];
+        if(!s){
+          s = map[k] = {key:k, tot:0, vals:[]};
+          for(var zi = 0; zi < n; zi++) s.vals.push(0);
+        }
+        s.vals[di] += v;
+        s.tot += v;
+      });
+    });
+    var series = Object.keys(map).map(function(k){ return map[k]; })
+                 .sort(function(a, b){ return b.tot - a.tot; });
+    if(!series.length){
+      host.innerHTML = "<div class='fxempty'>No collections in this window.</div>";
+      if(legend) legend.innerHTML = "";
+      return;
+    }
+    // keep the chart readable: top 6 types, the rest summed as OTHER
+    if(series.length > 6){
+      var other = {key:"OTHER", tot:0, vals:[]};
+      for(var oi = 0; oi < n; oi++) other.vals.push(0);
+      for(var si = 6; si < series.length; si++){
+        other.tot += series[si].tot;
+        for(var vi = 0; vi < n; vi++) other.vals[vi] += series[si].vals[vi] || 0;
+      }
+      series = series.slice(0, 6).concat([other]);
+    }
+
+    var dayTot = [];
+    for(var di = 0; di < n; di++){
+      var tsum = 0;
+      series.forEach(function(s){ tsum += s.vals[di] || 0; });
+      dayTot.push(tsum);
+    }
+    var sum = dayTot.reduce(function(a, b){ return a + b; }, 0);
+    var maxDay = Math.max.apply(null, dayTot);
+    var maxSer = 0;
+    series.forEach(function(s){ s.vals.forEach(function(v){ if(v > maxSer) maxSer = v; }); });
+    var top = Math.max(1, maxSer * 1.18);
+    var W = 760, H = 240, L = 46, R = 16, T = 18, B = 34;
+    var iw = W - L - R, ih = H - T - B;
+    var x = function(i){ return L + (n === 1 ? iw / 2 : i * iw / (n - 1)); };
+    var y = function(v){ return T + ih - (v / top) * ih; };
+    var lbl = function(d){ return d.slice(8, 10) + "/" + d.slice(5, 7); };
+
+    function seriesPath(vals){
+      var pts = vals.map(function(v, i){ return [x(i), y(Math.max(0, Number(v) || 0))]; });
+      var d = "";
+      for(var i = 0; i < pts.length; i++){
+        if(i === 0){ d += "M" + pts[i][0].toFixed(1) + "," + pts[i][1].toFixed(1); }
+        else {
+          var p0 = pts[i - 1], p1 = pts[i], cx = (p0[0] + p1[0]) / 2;
+          d += " C" + cx.toFixed(1) + "," + p0[1].toFixed(1) + " " + cx.toFixed(1) + "," + p1[1].toFixed(1) + " " + p1[0].toFixed(1) + "," + p1[1].toFixed(1);
+        }
+      }
+      return {d:d, pts:pts};
+    }
+
+    var grid = "";
+    for(var g = 0; g <= 3; g++){
+      var gy = T + ih - (g / 3) * ih;
+      grid += "<line x1='" + L + "' y1='" + gy.toFixed(1) + "' x2='" + (W - R) + "' y2='" + gy.toFixed(1) + "' stroke='rgba(120,170,255,.14)' stroke-dasharray='3 6'/>" +
+              "<text x='" + (L - 8) + "' y='" + (gy + 3.5).toFixed(1) + "' text-anchor='end' fill='#6E93BF' font-size='9.5'>" + fmtShort(top * g / 3) + "</text>";
+    }
+    var labels = "";
+    for(var li = 0; li < n; li++){
+      var isLast = li === n - 1;
+      labels += "<text x='" + x(li).toFixed(1) + "' y='" + (H - 12) + "' text-anchor='middle' fill='" + (isLast ? "#9FE7FF" : "#6E93BF") + "' font-size='10' font-weight='" + (isLast ? "700" : "400") + "'>" + lbl(daysList[li]) + "</text>";
+    }
+
+    var lines = "", dots = "", legendHtml = [];
+    series.forEach(function(s, si){
+      var color = FX[si % FX.length];
+      var name = s.key === "OTHER" ? "Other types" : typeLabel(s.key);
+      var p = seriesPath(s.vals);
+      lines += "<path d='" + p.d + "' fill='none' stroke='" + color + "' stroke-width='2.4' stroke-linecap='round' filter='url(#fxGlow)' opacity='.96'/>";
+      p.pts.forEach(function(pt, di){
+        dots += "<circle cx='" + pt[0].toFixed(1) + "' cy='" + pt[1].toFixed(1) + "' r='2.7' fill='#0A1322' stroke='" + color + "' stroke-width='1.8'>" +
+                "<title>" + fxEsc(name) + " · " + lbl(daysList[di]) + " · " + fxEsc(fmt(s.vals[di] || 0)) + "</title></circle>";
+      });
+      var lastPt = p.pts[n - 1];
+      dots += "<circle cx='" + lastPt[0].toFixed(1) + "' cy='" + lastPt[1].toFixed(1) + "' r='4.8' fill='#0A1322' stroke='" + color + "' stroke-width='2.2'/>";
+      legendHtml.push("<div class='lg'><span class='dot' style='background:" + color + ";box-shadow:0 0 8px " + color + "'></span>" +
+        "<span class='nm2'>" + fxEsc(name) + "</span><b>" + fxEsc(fmt(s.tot)) + "</b><i>" +
+        (sum ? (s.tot / sum * 100).toFixed(s.tot / sum * 100 >= 10 ? 0 : 1) : "0") + "%</i></div>");
+    });
+
+    host.innerHTML =
+      "<svg viewBox='0 0 " + W + " " + H + "' role='img' aria-label='Daily collections by type, last 7 days'>" +
+        "<defs>" +
+          "<filter id='fxGlow' x='-20%' y='-40%' width='140%' height='180%'><feGaussianBlur stdDeviation='2.6' result='b'/><feMerge><feMergeNode in='b'/><feMergeNode in='SourceGraphic'/></feMerge></filter>" +
+        "</defs>" + grid +
+        lines + dots + labels +
+        "<text x='" + (W - R) + "' y='" + (T + 4) + "' text-anchor='end' fill='#7FA3D0' font-size='9.5'>today " + fxEsc(fmt(dayTot[n - 1] || 0)) + "</text>" +
+      "</svg>";
+    if(legend) legend.innerHTML = legendHtml.join("");
+
+    var tTot = document.getElementById("tTot"), tAvg = document.getElementById("tAvg"), tBest = document.getElementById("tBest");
+    if(tTot) tTot.textContent = fmt(sum);
+    if(tAvg) tAvg.textContent = fmt(sum / Math.max(1, n));
+    if(tBest){
+      var bi = 0;
+      dayTot.forEach(function(v, idx){ if(v > dayTot[bi]) bi = idx; });
+      tBest.textContent = maxDay > 0 ? (lbl(daysList[bi]) + " · " + fmt(maxDay)) : "—";
+    }
+    var tRange = document.getElementById("trendRange");
+    if(tRange) tRange.textContent = lbl(daysList[0]) + " → " + lbl(daysList[n - 1]);
+  }
+
+  function load(){
+    var seq = ++loadSeq;
+    var toEl = document.getElementById("dateTo");
+    var to = toEl.value ? new Date(toEl.value + "T00:00:00") : new Date();
+    if(days > MAX_DAYS) days = MAX_DAYS;
+    var from = new Date(to.getTime() - (days - 1) * 86400000);
+    var trendFrom = new Date(to.getTime() - 6 * 86400000);
+    var trendDays = [];
+    for(var i = 0; i < 7; i++){ trendDays.push(iso(new Date(trendFrom.getTime() + i * 86400000))); }
+    var rangeLabel = days === 1 ? ddmm(to) : ddmm(from) + " → " + ddmm(to);
+
+    document.getElementById("updated").textContent = "Loading " + rangeLabel + "...";
+    document.getElementById("error").style.display = "none";
+
+    Promise.all([
+      typesLoaded ? Promise.resolve(null) : api("Transtypes"),
+      txFetch(from, to),
+      txFetch(trendFrom, to),
+      vehiclesLoaded ? Promise.resolve(null) : api("Vehicles")
+    ]).then(function(res){
+      if(seq !== loadSeq) return;
+      if(res[0]){
+        res[0].forEach(function(t){ if(t && t.Code) types[t.Code] = t.Name; });
+        typesLoaded = true;
+      }
+      if(res[3] && res[3].length){
+        res[3].forEach(function(v){
+          var k = String(v.Vehicle_Number || "").trim().toUpperCase();
+          if(k) vehDuesMaster[k] = Number(v.Dues) || 0;
+        });
+        vehiclesLoaded = true;
+      }
+      var rows = Array.isArray(res[1]) ? res[1] : [];
+      var trendRows = Array.isArray(res[2]) ? res[2] : [];
+
+      // distinct vehicles that collected in the selected range
+      var vehSet = {};
+      rows.forEach(function(t){
+        var p = String(t.Loan_No || "").trim().toUpperCase();
+        if(p) vehSet[p] = 1;
+      });
+      var kVeh = document.getElementById("kVeh"), kLines = document.getElementById("kLines");
+      if(kVeh) kVeh.textContent = Object.keys(vehSet).length;
+      if(kLines) kLines.textContent = rows.length;
+
+      // by type (Management bucket, same rule as the dashboard) - MANAGEMENT is excluded on this page
+      var byType = {};
+      rows.forEach(function(t){
+        var amt = Number(t.Amount) || 0;
+        if(!amt) return;
+        var g = combineType(String(t.Type || "").trim().toUpperCase() || "OTHER");
+        if(g === "MANAGEMENT" || g === "KDHFFLOAD") return;
+        byType[g] = byType[g] || {n:0, s:0};
+        byType[g].n++; byType[g].s += amt;
+      });
+      renderTypeChart(byType);
+
+      // collected per vehicle / type (for the variance drill-down)
+      var vehType = {};
+      rows.forEach(function(t){
+        var p = String(t.Loan_No || "").trim().toUpperCase();
+        if(!p) return;
+        var amt2 = Number(t.Amount) || 0;
+        if(!amt2) return;
+        var g2 = combineType(String(t.Type || "").trim().toUpperCase() || "OTHER");
+        if(g2 === "MANAGEMENT" || g2 === "KDHFFLOAD") return;
+        (vehType[p] || (vehType[p] = {}));
+        vehType[p][g2] = (vehType[p][g2] || 0) + amt2;
+      });
+
+      // expected contributions: distinct vehicles per day x rate
+      var vehDay = {};
+      rows.forEach(function(t){
+        var p = String(t.Loan_No || "").trim().toUpperCase();
+        if(!p) return;
+        var dd = ymd(t.Date);
+        if(!dd) return;
+        (vehDay[dd] || (vehDay[dd] = {}))[p] = 1;
+      });
+      renderExpected(byType, vehDay, days, vehDuesMaster, vehType);
+
+      // daily totals by type, last 7 days ending at the selected date
+      var dayType = {};
+      trendRows.forEach(function(t){
+        var d = ymd(t.Date);
+        if(!d || trendDays.indexOf(d) < 0) return;
+        var amt = Number(t.Amount) || 0;
+        if(!amt) return;
+        var g = combineType(String(t.Type || "").trim().toUpperCase() || "OTHER");
+        if(g === "MANAGEMENT" || g === "KDHFFLOAD") return;
+        var bucket = dayType[d] || (dayType[d] = {});
+        bucket[g] = (bucket[g] || 0) + amt;
+      });
+      renderTrendChart(trendDays, dayType);
+
+      var now = new Date();
+      document.getElementById("updated").textContent = "Updated " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds()) + "  ·  " + rangeLabel;
+    }).catch(function(err){
+      if(seq !== loadSeq) return;
+      var e = document.getElementById("error");
+      e.textContent = "Could not load data: " + err.message;
+      e.style.display = "block";
+      document.getElementById("updated").textContent = "Load failed";
+    });
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll(".ribbon .rbtn[data-days]"), function(btn){
+    btn.addEventListener("click", function(){
+      Array.prototype.forEach.call(document.querySelectorAll(".ribbon .rbtn[data-days]"), function(b){ b.classList.remove("active"); });
+      btn.classList.add("active");
+      days = parseInt(btn.getAttribute("data-days"), 10) || 1;
+      load();
+    });
+  });
+  document.getElementById("refresh").addEventListener("click", load);
+  document.getElementById("dateTo").addEventListener("change", load);
+
+  // variance drill-down
+  var closeVarModal = function(){
+    var modal = document.getElementById("expModal");
+    if(modal) modal.hidden = true;
+  };
+  document.addEventListener("click", function(e){
+    var el = e.target;
+    if(el && el.id === "expModal"){ closeVarModal(); return; }
+    if(el && el.id === "fxmClose"){ closeVarModal(); return; }
+    var t = el;
+    while(t && t !== document.body){
+      if(t.getAttribute && t.getAttribute("data-k")){ openVarModal(t.getAttribute("data-k")); return; }
+      t = t.parentNode;
+    }
+  });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeVarModal(); });
+
+  document.getElementById("dateTo").value = iso(new Date());
+  load();
+})();
+</script>
+<script src="../nav.js"></script>
+</body>
+</html>

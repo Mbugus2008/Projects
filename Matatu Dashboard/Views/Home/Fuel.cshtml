@@ -54,22 +54,29 @@
     <title>@ViewData["Title"]</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
     <style>
         :root {
             color-scheme: light;
-            --bg: #f4f8fb;
-            --bg-accent: radial-gradient(circle at top left, rgba(239, 125, 87, 0.16), transparent 28%), radial-gradient(circle at top right, rgba(29, 78, 216, 0.18), transparent 24%), linear-gradient(180deg, #fcfffe 0%, #eff5f8 100%);
-            --panel: rgba(255, 255, 255, 0.94);
+            --bg: #f3f7f4;
+            --bg-accent: radial-gradient(circle at 8% -10%, rgba(0, 107, 63, 0.10), transparent 46%), radial-gradient(circle at 96% -6%, rgba(248, 148, 34, 0.08), transparent 42%), linear-gradient(rgba(0, 107, 63, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 107, 63, 0.035) 1px, transparent 1px), linear-gradient(180deg, #fbfffc 0%, #eef4f0 100%);
+            --panel: #ffffff;
             --panel-strong: #ffffff;
-            --border: rgba(20, 33, 61, 0.08);
+            --border: rgba(0, 107, 63, 0.14);
+            --border-strong: rgba(0, 107, 63, 0.3);
             --text: #132238;
             --muted: #5f6c7b;
-            --primary: #ef7d57;
-            --teal: #0f766e;
-            --blue: #1d4ed8;
-            --accent: #f4b400;
-            --shadow: 0 22px 48px rgba(19, 34, 56, 0.08);
+            --faint: #8494a6;
+            --primary: #006b3f;
+            --primary-ink: #00512f;
+            --primary-soft: #e6f2ec;
+            --teal: #0d7a3f;
+            --blue: #006b3f;
+            --accent: #f89422;
+            --accent-ink: #b8650a;
+            --bad: #b42318;
+            --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 18px 40px -34px rgba(0, 107, 63, 0.55);
+            --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
         }
 
         * { box-sizing: border-box; }
@@ -100,9 +107,9 @@
             overflow: hidden;
             padding: 26px;
             border-radius: 30px;
-            background: linear-gradient(135deg, #ef7d57 0%, #f29b55 28%, #0f766e 64%, #1d4ed8 100%);
+            background: linear-gradient(135deg, #00512f 0%, #006b3f 44%, #0d8a4d 74%, #41b74f 100%);
             color: #fff;
-            box-shadow: 0 28px 64px rgba(29, 78, 216, 0.22);
+            box-shadow: 0 28px 64px rgba(0, 107, 63, 0.26);
             margin-bottom: 18px;
         }
 
@@ -126,7 +133,7 @@
             height: 180px;
             left: 56%;
             bottom: -62px;
-            background: rgba(15, 118, 110, 0.18);
+            background: rgba(248, 148, 34, 0.20);
         }
 
         .masthead-grid,
@@ -141,7 +148,7 @@
         .masthead-grid {
             position: relative;
             z-index: 1;
-            grid-template-columns: 1.2fr 0.8fr;
+            grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
             align-items: end;
             gap: 18px;
         }
@@ -164,10 +171,28 @@
         }
 
         h1 {
-            font-size: 40px;
-            line-height: 0.98;
-            max-width: 10ch;
-            margin-bottom: 10px;
+            font-size: clamp(28px, 3vw, 40px);
+            line-height: 1.06;
+            letter-spacing: -.025em;
+            max-width: none;
+            text-wrap: balance;
+            margin-bottom: 8px;
+        }
+
+        /* period + date line under the hero title */
+        .hero-period {
+            margin: 0 0 6px;
+            font-family: var(--mono);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .14em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, .74);
+        }
+
+        .hero-period span {
+            margin: 0 6px;
+            opacity: .45;
         }
 
         .subtitle {
@@ -289,9 +314,9 @@
             background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(247, 249, 251, 0.96));
         }
 
-        .metric-card:nth-child(1) { background: linear-gradient(135deg, rgba(239, 125, 87, 0.14), rgba(255, 255, 255, 0.98)); }
-        .metric-card:nth-child(2) { background: linear-gradient(135deg, rgba(29, 78, 216, 0.12), rgba(255, 255, 255, 0.98)); }
-        .metric-card:nth-child(3) { background: linear-gradient(135deg, rgba(15, 118, 110, 0.13), rgba(255, 255, 255, 0.98)); }
+        .metric-card:nth-child(1) { background: linear-gradient(135deg, rgba(0, 107, 63, 0.12), rgba(255, 255, 255, 0.98)); }
+        .metric-card:nth-child(2) { background: linear-gradient(135deg, rgba(248, 148, 34, 0.14), rgba(255, 255, 255, 0.98)); }
+        .metric-card:nth-child(3) { background: linear-gradient(135deg, rgba(65, 183, 79, 0.14), rgba(255, 255, 255, 0.98)); }
         .metric-card:nth-child(4) { background: linear-gradient(135deg, rgba(244, 180, 0, 0.16), rgba(255, 255, 255, 0.98)); }
 
         .metric-label { color: var(--muted); margin-bottom: 10px; }
@@ -311,7 +336,7 @@
         }
 
         .layout-grid {
-            grid-template-columns: 1.35fr 0.95fr;
+            grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr);
             gap: 16px;
         }
 
@@ -358,7 +383,7 @@
             justify-content: center;
             border-radius: 999px;
             padding: 8px 12px;
-            background: rgba(239, 125, 87, 0.08);
+            background: rgba(0, 107, 63, 0.09);
             color: var(--primary);
             font-size: 12px;
             font-weight: 800;
@@ -570,6 +595,163 @@
             .panel-copy { font-size: 13px; }
             .pill { align-self: flex-start; white-space: normal; }
         }
+        /* ===== console skin ====================================================
+           Sharp geometry, hairline green rules and mono data readouts. The
+           palette is the logo's - deep green, bright green, orange. */
+        body {
+            background-image: var(--bg-accent);
+            background-attachment: fixed;
+            background-size: auto, auto, 44px 44px, 44px 44px, auto;
+        }
+
+        .masthead {
+            background: linear-gradient(135deg, #00512f 0%, #006b3f 44%, #0d8a4d 74%, #41b74f 100%);
+            border: 1px solid rgba(0, 107, 63, .22);
+            box-shadow: 0 26px 60px -40px rgba(0, 107, 63, .85);
+        }
+
+        .panel,
+        .metric-card,
+        .headline-card,
+        .table-wrap,
+        .signal-card,
+        .ranking-card,
+        .mix-card,
+        .support-card,
+        .exception-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow);
+        }
+
+        /* the Fast Read card is a white surface inside the green masthead, so it needs
+           the page's own ink rather than the inherited white */
+        .headline-card { color: var(--text); }
+        .headline-card .eyebrow { color: var(--muted); }
+        .headline-card h2 { color: var(--text); }
+        .headline-card p { color: var(--muted); }
+
+        .metric-card:nth-child(1) {
+            background: linear-gradient(135deg, rgba(180, 35, 24, .06), #ffffff 70%);
+            border-color: rgba(180, 35, 24, .18);
+        }
+
+        .metric-card:nth-child(2) {
+            background: linear-gradient(135deg, rgba(248, 148, 34, .09), #ffffff 70%);
+            border-color: rgba(248, 148, 34, .24);
+        }
+
+        .metric-card:nth-child(3) {
+            background: linear-gradient(135deg, rgba(0, 107, 63, .07), #ffffff 70%);
+            border-color: rgba(0, 107, 63, .2);
+        }
+
+        .metric-card:nth-child(4) {
+            background: linear-gradient(135deg, rgba(65, 183, 79, .09), #ffffff 70%);
+            border-color: rgba(65, 183, 79, .22);
+        }
+
+        /* long vehicle names must wrap so the amount keeps its column */
+        .ranking-card, .mix-card, .support-card, .signal-card { min-width: 0; }
+        .ranking-list li, .mix-list li { min-width: 0; }
+        .ranking-label { min-width: 0; overflow-wrap: anywhere; }
+        .ranking-value, .signal-value { flex: 0 0 auto; white-space: nowrap; }
+        .signal-card { min-width: 0; overflow-wrap: anywhere; }
+
+        .metric-value,
+        .ranking-value,
+        .support-value,
+        .signal-value,
+        .headline-kpi strong,
+        .exception-value {
+            font-family: var(--mono);
+            color: var(--primary-ink);
+            letter-spacing: -.02em;
+        }
+
+        th,
+        .recent-table th,
+        table.data-table th,
+        .agent-table th {
+            background: #f3f7f4;
+            color: var(--muted);
+            border-bottom: 1px solid var(--border-strong);
+        }
+
+        td,
+        .recent-table td,
+        table.data-table td,
+        .agent-table td {
+            border-bottom-color: var(--border);
+            color: var(--text);
+        }
+
+        tbody tr:hover td,
+        .recent-table tbody tr:hover td {
+            background: rgba(0, 107, 63, .045);
+        }
+
+        .filters a,
+        .nav-stack a {
+            background: #ffffff;
+            color: var(--muted);
+            border: 1px solid var(--border);
+        }
+
+        .filters a.active,
+        .nav-stack a.active {
+            background: var(--primary-soft);
+            color: var(--primary-ink);
+            border-color: rgba(0, 107, 63, .32);
+            box-shadow: inset 0 -2px 0 #f89422;
+        }
+
+        .pill {
+            background: rgba(248, 148, 34, .12);
+            color: var(--accent-ink);
+            border: 1px solid rgba(248, 148, 34, .3);
+        }
+
+        .error {
+            background: #fdecea;
+            border: 1px solid rgba(180, 35, 24, .18);
+            color: var(--bad);
+        }
+
+        .empty-state {
+            background: #f7faf8;
+            border: 1px dashed rgba(0, 107, 63, .25);
+            color: var(--muted);
+        }
+
+        .metric-note,
+        .panel-copy,
+        .signal-note,
+        .support-note,
+        .ranking-meta,
+        .small-label,
+        .table-label {
+            color: var(--faint);
+        }
+
+        @@media print {
+            body {
+                background: #fff !important;
+                background-image: none !important;
+                color: #0b1a12 !important;
+            }
+            .panel, .metric-card, .table-wrap, .headline-card {
+                background: #fff !important;
+                border: 1px solid #d5dddd !important;
+                box-shadow: none !important;
+            }
+            th { background: #eef2f6 !important; color: #334155 !important; }
+            .metric-value, .ranking-value, .support-value, .signal-value,
+            .headline-kpi strong, .exception-value {
+                color: #0b1a12 !important;
+                text-shadow: none !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -578,15 +760,14 @@
         <section class="masthead">
             <div class="masthead-grid">
                 <div>
-                    <div class="eyebrow">Fuel Control View</div>
-                    <h1>Depot fuel activity in one operating board.</h1>
-                    <p class="subtitle">Use this page for payment pressure, vehicle-level fuel draw, agent visibility, and operating balance signals without mixing the feed into collections.</p>
-                    <div class="updated">Updated @retrievedAt.ToString("dd MMM yyyy HH:mm")</div>
+                    <div class="eyebrow">CityHoppa · Fuel</div>
+                    <h1>Depot fuel</h1>
+                    <p class="hero-period">
+                        @(selectedRange switch { "yesterday" => "Yesterday", "week" => "This week", "month" => "This month", _ => "Today" })
+                        <span>·</span>
+                        @retrievedAt.ToString("ddd dd MMM yyyy")
+                    </p>
                     <div class="nav-stack">
-                        <nav class="filters page-links" aria-label="Page links">
-                            <a href="@transactionsPageLink">Transactions</a>
-                            <a href="@fuelPageLink" class="active">Depot Fuel</a>
-                        </nav>
                         <nav class="filters range-links" aria-label="Date range">
                             <a href="@fuelTodayLink" class="@(selectedRange == "today" ? "active" : null)">Today</a>
                             <a href="@fuelYesterdayLink" class="@(selectedRange == "yesterday" ? "active" : null)">Yesterday</a>
@@ -598,18 +779,13 @@
 
                 <div class="headline-card">
                     <div>
-                        <div class="eyebrow">Fast Read</div>
-                        <h2>Fuel control priorities</h2>
-                        <p>Track payments, spot the vehicles drawing the most fuel, and keep operational balances visible before they drift into leakage.</p>
+                        <div class="eyebrow">System Read</div>
+                        <h2>Fuel feed</h2>
                     </div>
                     <div class="headline-kpi">
                         <article>
                             <span class="small-label">Records</span>
                             <strong>@Model.TotalRecords.ToString("N0")</strong>
-                        </article>
-                        <article>
-                            <span class="small-label">Charts</span>
-                            <strong>@Model.Charts.Count</strong>
                         </article>
                         <article>
                             <span class="small-label">Signals</span>
@@ -768,7 +944,7 @@
     <script>
         (() => {
             const charts = @Html.Raw(JsonSerializer.Serialize(chartsToRender));
-            const palette = ["#ef7d57", "#0f766e", "#1d4ed8", "#f4b400", "#14b8a6", "#7c3aed"];
+            const palette = ["#006b3f", "#41b74f", "#f89422", "#0d8a4d", "#f4b400", "#1d4ed8"];
 
             charts.forEach((chart) => {
                 const container = document.getElementById(chart.Id);

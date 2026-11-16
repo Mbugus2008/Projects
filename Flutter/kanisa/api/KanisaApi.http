@@ -1,0 +1,101 @@
+@baseUrl = http://localhost:5005
+@tenant = kirigiti
+
+### Health (no tenant needed)
+GET {{baseUrl}}/api/health
+
+### Member lookup by phone (legacy route)
+POST {{baseUrl}}/api/customer?phoneNo=0710563359
+X-Client-Identifier: {{tenant}}
+
+### Register / update a member
+POST {{baseUrl}}/api/register-customer
+X-Client-Identifier: {{tenant}}
+Content-Type: application/json
+
+{
+  "Name": "Jane Wanjiku",
+  "Phone_No": "0722333444",
+  "Gender": 2,
+  "Relationship": 0,
+  "Confirmed": true,
+  "Global_Dimension_1_Code": "KIRIGITI",
+  "MembersGroups": [
+    { "Global_Dimension_2_Code": "Adults" }
+  ]
+}
+
+### NEW: household members (spouse + children)
+GET {{baseUrl}}/api/household-members?primaryNo=MB0001
+X-Client-Identifier: {{tenant}}
+
+### Dimensions (app filters out LCC itself)
+POST {{baseUrl}}/api/dimensions
+X-Client-Identifier: {{tenant}}
+Content-Type: application/json
+
+{}
+
+### Vote heads
+GET {{baseUrl}}/api/voteheads
+X-Client-Identifier: {{tenant}}
+
+### Events
+POST {{baseUrl}}/api/events
+X-Client-Identifier: {{tenant}}
+
+### Sermons
+POST {{baseUrl}}/api/sermons
+X-Client-Identifier: {{tenant}}
+
+### STK push
+POST {{baseUrl}}/api/pushstk
+X-Client-Identifier: {{tenant}}
+Content-Type: application/json
+
+{
+  "Mobile": "0710563359",
+  "Document_No": "KNS-STK-1",
+  "Amount": 100,
+  "Description": "Tithe"
+}
+
+### STK status (paste CheckoutRequestID from the push response)
+GET {{baseUrl}}/api/stkstatus?checkoutRequestID=ws_CO_PASTE_ME
+X-Client-Identifier: {{tenant}}
+
+### Record the split after a successful payment
+POST {{baseUrl}}/api/addpayment
+X-Client-Identifier: {{tenant}}
+Content-Type: application/json
+
+{
+  "Payment_Details_List": [
+    { "Vote_Head": "TITHE", "Amount": 60 },
+    { "Vote_Head": "OFFERING", "Amount": 40 }
+  ],
+  "Document_No": "KNS-STK-1",
+  "Member_No": "MB0001",
+  "Amount": 100
+}
+
+### NEW: payment history
+GET {{baseUrl}}/api/payments/history?customerNo=MB0001&limit=50&offset=0
+X-Client-Identifier: {{tenant}}
+
+### NEW: submit a cash / bank payment
+POST {{baseUrl}}/api/payments/submit
+X-Client-Identifier: {{tenant}}
+Content-Type: application/json
+
+{
+  "customerNo": "MB0001",
+  "amount": 750,
+  "paymentMethod": "cash",
+  "description": "Sunday offering",
+  "reference": "KNS-TEST-1"
+}
+
+### Unknown tenant -> 400 with Results envelope
+GET {{baseUrl}}/api/voteheads
+X-Client-Identifier: nosuchchurch

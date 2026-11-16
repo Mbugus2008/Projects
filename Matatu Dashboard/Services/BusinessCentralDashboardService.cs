@@ -107,6 +107,15 @@ public sealed class BusinessCentralDashboardService
         "Document_Date"
     ];
 
+    // The transactions feed carries the true posting moment in Transaction_Time (UTC). The date
+    // field alone collapses every row to midnight, so the flow chart needs this to plot a day.
+    private static readonly string[] TimeFieldCandidates = [
+        "Transaction_Time",
+        "Time_Posted",
+        "Creation_time",
+        "Time"
+    ];
+
     private static readonly string[] VehicleFieldCandidates = [
         "Loan_No",
         "Vehicle_Number",
@@ -575,6 +584,10 @@ public sealed class BusinessCentralDashboardService
         // Loading performance rides along with the dashboard (same range, its own cache), so the
         // queueing picture is on the page instead of a separate report nobody opens.
         model.Loading = await GetLoadingTripsAsync(selectedRange, cancellationToken);
+
+        // The top strip always shows the same rolling seven days, whatever range is selected, so
+        // "is this week better than last week" is answerable without changing filters.
+        model.Flow = await GetTypeFlowAsync(cancellationToken);
 
         return model;
     }
@@ -1418,6 +1431,296 @@ public sealed class BusinessCentralDashboardService
         };
     }
 
+    /// <summary>
+    /// Rolling seven-day flow by transaction type for the strip at the top of the board. Kept
+    /// independent of the selected range so the same seven days are always on screen, and each
+    /// stream carries the previous seven days so the movement is a comparison, not just a shape.
+    /// </summary>
+    private async Task<TypeFlowViewModel?> GetTypeFlowAsync(CancellationToken cancellationToken)
+    {
+        var cacheKey = FlowCacheKey;
+        if (_cache.TryGetValue<TypeFlowViewModel>(cacheKey, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var cacheLock = CacheLocks.GetOrAdd(cacheKey, static _ => new SemaphoreSlim(1, 1));
+        await cacheLock.WaitAsync(cancellationToken);
+
+        try
+        {
+            if (_cache.TryGetValue<TypeFlowViewModel>(cacheKey, out cached) && cached is not null)
+            {
+                return cached;
+            }
+
+            var flow = await BuildTypeFlowAsync(cancellationToken);
+            if (flow is not null)
+            {
+                _cache.Set(cacheKey, flow, TimeSpan.FromSeconds(Math.Max(300, _options.ShareCacheSeconds)));
+            }
+
+            return flow;
+        }
+        finally
+        {
+            cacheLock.Release();
+        }
+    }
+
+    private async Task<TypeFlowViewModel?> BuildTypeFlowAsync(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+        {
+            return null;
+        }
+
+        var source = _options.Sources.FirstOrDefault(candidate =>
+            string.Equals(NormalizeSourceName(candidate.Name), NormalizeSourceName("Transactions"), StringComparison.OrdinalIgnoreCase));
+
+        if (source is null || string.IsNullOrWhiteSpace(source.DateField))
+        {
+            return null;
+        }
+
+        var today = DateTime.Today;
+        var windowStart = today.AddDays(-6);
+        var previousStart = windowStart.AddDays(-7);
+
+        try
+        {
+            using var handler = new HttpClientHandler
+            {
+                PreAuthenticate = true,
+                UseDefaultCredentials = _options.UseDefaultCredentials
+            };
+
+            handler.Credentials = _options.UseDefaultCredentials
+                ? CredentialCache.DefaultNetworkCredentials
+                : CreateCredentialCache(source.Url);
+
+            using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(5) };
+
+            List<JsonElement> items;
+            try
+            {
+                items = await LoadAllItemsAsync(httpClient, BuildFlowRequestUrl(source, previousStart, today, slim: true), cancellationToken, MaxFlowItems);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The trimmed $select keeps this two-week pull small; if the page rejects it, ask
+                // for whole records rather than losing the strip.
+                _logger.LogWarning(ex, "Trimmed transaction pull for the flow strip failed; retrying with all fields.");
+                items = await LoadAllItemsAsync(httpClient, BuildFlowRequestUrl(source, previousStart, today, slim: false), cancellationToken, MaxFlowItems);
+            }
+
+            return BuildTypeFlowModel(items, windowStart, today, previousStart);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not build the seven-day type flow strip; it will be omitted.");
+            return null;
+        }
+    }
+
+    private static string BuildFlowRequestUrl(BusinessCentralDashboardSourceOptions source, DateTime start, DateTime end, bool slim)
+    {
+        var separator = source.Url.Contains('?') ? "&" : "?";
+        var filter = $"{source.DateField} ge {start:yyyy-MM-dd} and {source.DateField} le {end:yyyy-MM-dd}";
+        var url = $"{source.Url}{separator}$filter={Uri.EscapeDataString(filter)}";
+
+        if (slim)
+        {
+            url += $"&$select={Uri.EscapeDataString($"{source.DateField},Transaction_Time,Type,Amount,Loan_No")}";
+        }
+
+        return url;
+    }
+
+    private static TypeFlowViewModel? BuildTypeFlowModel(
+        List<JsonElement> items,
+        DateTime windowStart,
+        DateTime today,
+        DateTime previousStart)
+    {
+        var amountField = FindFirstMatchingField(items, AmountFieldCandidates);
+        var typeField = FindFirstMatchingField(items, TypeFieldCandidates);
+        var timeField = FindFirstMatchingField(items, TimeFieldCandidates);
+        var dateField = FindFirstMatchingField(items, DateFieldCandidates);
+        var vehicleField = FindFirstMatchingField(items, VehicleFieldCandidates);
+
+        if (string.IsNullOrWhiteSpace(amountField) || string.IsNullOrWhiteSpace(typeField))
+        {
+            return null;
+        }
+
+        var days = Enumerable.Range(0, 7).Select(offset => windowStart.AddDays(offset)).ToList();
+        var dayIndex = days
+            .Select((day, index) => (day, index))
+            .ToDictionary(entry => entry.day, entry => entry.index);
+
+        var current = new List<(int Day, string Type, decimal Amount)>();
+        var currentTotals = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        var previousTotals = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        var vehiclesByDay = days.Select(_ => new HashSet<string>(StringComparer.OrdinalIgnoreCase)).ToList();
+
+        foreach (var item in items)
+        {
+            var type = item.TryGetProperty(typeField, out var typeValue) ? typeValue.ToString() : null;
+            if (string.IsNullOrWhiteSpace(type))
+            {
+                continue;
+            }
+
+            var amount = GetAmount(item, amountField);
+            if (amount <= 0)
+            {
+                continue;
+            }
+
+            var moment = ResolveMoment(item, timeField, dateField);
+            if (moment is null)
+            {
+                continue;
+            }
+
+            var day = moment.Value.Date;
+
+            if (dayIndex.TryGetValue(day, out var column))
+            {
+                current.Add((column, type!, amount));
+                currentTotals[type!] = currentTotals.GetValueOrDefault(type!) + amount;
+
+                // Distinct units that actually collected something that day - the second axis on
+                // the strip, so a day's money can be read against the fleet that produced it.
+                if (!string.IsNullOrWhiteSpace(vehicleField))
+                {
+                    var vehicle = GetStringValue(item, vehicleField)?.Trim();
+                    if (!string.IsNullOrWhiteSpace(vehicle) && vehicle != "-")
+                    {
+                        vehiclesByDay[column].Add(vehicle);
+                    }
+                }
+            }
+            else if (day >= previousStart && day < windowStart)
+            {
+                previousTotals[type!] = previousTotals.GetValueOrDefault(type!) + amount;
+            }
+        }
+
+        if (current.Count == 0)
+        {
+            return null;
+        }
+
+        var ranked = currentTotals
+            .OrderByDescending(entry => entry.Value)
+            .ThenBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(entry => entry.Key)
+            .ToList();
+
+        const int maxSeries = 6;
+        var hasOthers = ranked.Count > maxSeries;
+        var names = hasOthers
+            ? ranked.Take(maxSeries).Append("Others").ToList()
+            : ranked;
+
+        // Accumulate in decimals so per-row rounding never drifts a band up or down.
+        var matrix = names
+            .Select(_ => Enumerable.Repeat(0m, days.Count).ToList())
+            .ToList();
+        var positions = names
+            .Select((name, index) => (name, index))
+            .ToDictionary(entry => entry.name, entry => entry.index, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in current)
+        {
+            if (!positions.TryGetValue(entry.Type, out var row))
+            {
+                if (!positions.TryGetValue("Others", out row))
+                {
+                    continue;
+                }
+            }
+
+            matrix[row][entry.Day] += entry.Amount;
+        }
+
+        var series = names
+            .Select((name, row) => new ChartSeriesViewModel
+            {
+                Name = name,
+                Values = matrix[row]
+                    .Select(value => Convert.ToInt32(Math.Round(value, MidpointRounding.AwayFromZero)))
+                    .ToList()
+            })
+            .ToList();
+
+        var streams = names
+            .Select((name, row) =>
+            {
+                var previous = string.Equals(name, "Others", StringComparison.OrdinalIgnoreCase) && hasOthers
+                    ? ranked.Skip(maxSeries).Sum(other => previousTotals.GetValueOrDefault(other))
+                    : previousTotals.GetValueOrDefault(name);
+
+                return new TypeFlowStreamViewModel
+                {
+                    Name = name,
+                    CurrentAmount = matrix[row].Sum(),
+                    PreviousAmount = previous
+                };
+            })
+            .ToList();
+
+        return new TypeFlowViewModel
+        {
+            WindowStart = windowStart,
+            WindowEnd = today,
+            Streams = streams,
+            Chart = new DashboardChartViewModel
+            {
+                Id = FlowChartId,
+                Title = "Transaction Flow by Type",
+                Type = "typetrend",
+                Labels = days.Select(day => day.ToString("ddd dd")).ToList(),
+                Values = Enumerable.Range(0, days.Count)
+                    .Select(column => series.Sum(item => item.Values[column]))
+                    .ToList(),
+                Series = series,
+                OverlayName = "Distinct vehicles",
+                OverlayValues = vehiclesByDay.Select(set => set.Count).ToList()
+            }
+        };
+    }
+
+    /// <summary>
+    /// Best timestamp for a row: the real posting moment when the feed carries one (Transaction_Time
+    /// is UTC), otherwise the date field. Keeps the flow chart honest for feeds that only publish a date.
+    /// </summary>
+    private static DateTime? ResolveMoment(JsonElement item, string? timeField, string? dateField)
+    {
+        if (!string.IsNullOrWhiteSpace(timeField) && item.TryGetProperty(timeField, out var timeValue))
+        {
+            var raw = timeValue.ValueKind == JsonValueKind.String ? timeValue.GetString() : timeValue.ToString();
+            if (DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var offset))
+            {
+                return TimeZoneInfo.ConvertTime(offset, LoadingTripsBuilder.DisplayTimeZone).DateTime;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(dateField) && item.TryGetProperty(dateField, out var dateValue))
+        {
+            var raw = dateValue.ValueKind == JsonValueKind.String ? dateValue.GetString() : dateValue.ToString();
+            return ParseDate(raw);
+        }
+
+        return null;
+    }
+
     private static DashboardChartViewModel? BuildCollectionsTrendChart(
         DashboardSectionViewModel section,
         IReadOnlyCollection<JsonElement> items,
@@ -1805,6 +2108,12 @@ public sealed class BusinessCentralDashboardService
 
     /// <summary>Ceiling on fence rows pulled for the loading screen, so a month view stays bounded.</summary>
     private const int MaxLoadingItems = 45000;
+
+    /// <summary>Ceiling on transaction rows pulled for the top strip: two weeks of collections.</summary>
+    private const int MaxFlowItems = 40000;
+
+    private const string FlowCacheKey = "flow:type:last7";
+    private const string FlowChartId = "flow-type-last7";
 
     private static string BuildRequestUrl(BusinessCentralDashboardSourceOptions source, string selectedRange)
     {

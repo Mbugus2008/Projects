@@ -29,52 +29,92 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@ViewData["Title"]</title>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <style>
-        :root { color-scheme: light; }
+        :root {
+            color-scheme: light;
+            --bg: #f3f7f4;
+            --panel: #ffffff;
+            --surface: #f1f5f2;
+            --border: rgba(0, 107, 63, .14);
+            --border-strong: rgba(0, 107, 63, .3);
+            --text: #132238;
+            --muted: #5f6c7b;
+            --faint: #8494a6;
+            --primary: #006b3f;
+            --primary-ink: #00512f;
+            --primary-soft: #e6f2ec;
+            --accent: #f89422;
+            --accent-ink: #b8650a;
+            --teal: #0d7a3f;
+            --blue: #006b3f;
+            --warn: #b36a0a;
+            --bad: #b42318;
+            --radius: 14px;
+            --shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 18px 40px -34px rgba(0, 107, 63, .55);
+            --font-body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            --font-head: 'Space Grotesk', 'DM Sans', sans-serif;
+            --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+        }
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'DM Sans', sans-serif; background: #f4f6f9; color: #1a1a2e; padding: 16px; }
-        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 8px; }
-        .header h1 { font-size: 20px; font-weight: 700; }
-        .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-        .tabs a { padding: 6px 14px; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 500; color: #555; background: #e8ecf1; }
-        .tabs a.active { background: #006B3F; color: #fff; }
-        .tabs a.export { background: #006B3F; color: #fff; }
-        .tabs a.export:hover { background: #005432; }
-        .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
-        .metric-card { background: #fff; border-radius: 10px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); text-align: center; }
-        .metric-card .label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: .5px; }
-        .metric-card .value { font-size: 21px; font-weight: 700; color: #006B3F; margin-top: 4px; }
-        .metric-card .value.red { color: #d32f2f; }
-        .metric-card .value.blue { color: #1565c0; }
-        h2.section { font-size: 15px; font-weight: 700; margin: 18px 0 8px; }
-        table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-        th { background: #006B3F; color: #fff; padding: 9px 8px; font-size: 12px; text-align: left; white-space: nowrap; }
-        td { padding: 8px; font-size: 13px; border-bottom: 1px solid #eee; white-space: nowrap; }
+        body {
+            font-family: var(--font-body);
+            color: var(--text);
+            padding: 18px;
+            -webkit-font-smoothing: antialiased;
+            background-color: var(--bg);
+            background-image:
+                radial-gradient(900px 420px at 10% -12%, rgba(0, 107, 63, .07), transparent 62%),
+                radial-gradient(760px 400px at 94% -4%, rgba(248, 148, 34, .06), transparent 60%),
+                linear-gradient(rgba(0, 107, 63, .035) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 107, 63, .035) 1px, transparent 1px);
+            background-size: auto, auto, 44px 44px, 44px 44px;
+            background-attachment: fixed;
+        }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+        .header h1 { font-family: var(--font-head); font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+        .tabs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: 0 1px 2px rgba(19, 34, 56, .05); }
+        .tabs a { padding: 6px 14px; border-radius: 7px; text-decoration: none; font-size: 13px; font-weight: 500; color: var(--muted); background: transparent; transition: background .14s ease, color .14s ease; }
+        .tabs a:hover { background: var(--surface); color: var(--text); }
+        .tabs a.active { background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
+        .tabs a.export { background: var(--primary); color: #04120c; font-weight: 700; }
+        .tabs a.export:hover { background: #6fd47c; color: #04120c; }
+        .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .metric-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 14px; box-shadow: var(--shadow); text-align: center; }
+        .metric-card .label { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+        .metric-card .value { font-family: var(--font-mono); font-size: 21px; font-weight: 700; color: var(--primary-ink); margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+        .metric-card .value.red { color: var(--bad); }
+        .metric-card .value.blue { color: var(--blue); }
+        h2.section { font-family: var(--font-head); font-size: 15px; font-weight: 700; margin: 20px 0 9px; letter-spacing: -.01em; }
+        table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+        th { background: var(--surface); color: var(--muted); padding: 10px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); }
+        td { padding: 9px 10px; font-size: 13px; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
         tr:last-child td { border-bottom: none; }
         td.num, th.num { text-align: right; }
-        .open { color: #d32f2f; font-weight: 700; }
-        .closed { color: #2e7d32; font-weight: 600; }
-        .muted { color: #777; }
-        .footer { margin-top: 12px; font-size: 11px; color: #999; text-align: center; }
+        .open { color: var(--bad); font-weight: 700; }
+        .closed { color: var(--teal); font-weight: 600; }
+        .muted { color: var(--muted); }
+        .footer { margin-top: 14px; font-size: 11px; color: var(--faint); text-align: center; }
         .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
         .table-wrap table { min-width: 860px; }
+        input[type="date"], input[type="text"] { padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; font-family: inherit; font-size: 13.5px; color: var(--text); background: var(--panel); }
+        input[type="text"]:focus, input[type="date"]:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
         .wb-row { cursor: pointer; }
-        .wb-row:hover td { background: #f0f7f2; }
-        .wb-row .chev { display: inline-block; font-size: 11px; color: #006B3F; transition: transform .15s; }
+        .wb-row:hover td { background: rgba(0, 107, 63, .045); }
+        .wb-row .chev { display: inline-block; font-size: 11px; color: var(--primary-ink); transition: transform .15s; }
         .wb-row.expanded .chev { transform: rotate(90deg); }
         .wb-detail { display: none; }
         .wb-detail.open { display: table-row; }
-        .wb-detail > td { background: #f7faf8; padding: 6px 12px 14px 30px; }
-        .detail-table { min-width: 0 !important; box-shadow: none; border-radius: 6px; }
-        .detail-table th { background: #e2efe7; color: #006B3F; font-size: 10px; padding: 5px 8px; }
-        .detail-table td { font-size: 12px; padding: 5px 8px; background: transparent; }
-        .detail-empty { color: #8a978d; font-size: 12px; padding: 6px 0; white-space: normal; }
-        .toggle-all { font-size: 12px; font-weight: 500; margin-left: 10px; color: #006B3F; text-decoration: none; border-bottom: 1px dashed #006B3F; }
+        .wb-detail > td { background: #f7faf8; padding: 8px 12px 16px 30px; }
+        .detail-table { min-width: 0 !important; box-shadow: none; border-radius: 10px; }
+        .detail-table th { background: var(--surface); color: var(--muted); font-size: 10px; padding: 6px 8px; }
+        .detail-table td { font-size: 12px; padding: 6px 8px; background: transparent; }
+        .detail-empty { color: var(--faint); font-size: 12px; padding: 6px 0; white-space: normal; }
+        .toggle-all { font-size: 12px; font-weight: 600; margin-left: 10px; color: var(--primary-ink); text-decoration: none; border-bottom: 1px dashed var(--primary); }
         @@media (max-width: 640px) {
-            body { padding: 10px; }
+            body { padding: 12px; }
             .header { flex-direction: column; align-items: flex-start; }
-            .metrics { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+            .metrics { grid-template-columns: repeat(2, 1fr); gap: 10px; }
             .metric-card .value { font-size: 18px; }
         }
         @@media print {
@@ -85,7 +125,7 @@
             .metric-card { border: 1px solid #ddd; }
             .table-wrap { overflow: visible; }
             .table-wrap table { min-width: 0; }
-            th { background: #006B3F !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            th { background: #eef2f6 !important; color: #334155 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             tr { break-inside: avoid; }
             @@page { size: A4 landscape; margin: 10mm; }
         }
@@ -111,12 +151,11 @@
 
     @if (!printMode)
     {
-        <div class="controls" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
             <input type="date" id="dateFilter" value="@initialDate"
-                   style="padding:8px;border:1px solid #ccc;border-radius:6px;font-family:inherit;"
                    onchange="if(this.value){window.location.href='@basePath/'+this.value;}" />
             <input type="text" id="wbFilter" placeholder="Search vehicle, fleet, origin, destination or crew"
-                   style="padding:8px;border:1px solid #ccc;border-radius:6px;font-family:inherit;flex:1;min-width:160px;"
+                   style="flex:1;min-width:160px;"
                    oninput="filterRows()" onkeyup="filterRows()" />
         </div>
     }

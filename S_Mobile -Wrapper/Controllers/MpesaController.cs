@@ -213,6 +213,7 @@ namespace S_Mobile.Controllers
         [Route("api/mpesapull/check")]
         public Logging.Results<List<MpesaGap>> MpesaPullCheck(MpesaPullRequest request)
         {
+            RequirePullToken();
             try
             {
                 using (var ctx = new MobileEntities())
@@ -233,6 +234,7 @@ namespace S_Mobile.Controllers
         [Route("api/mpesapull/check")]
         public Logging.Results<List<MpesaGap>> MpesaPullCheckGet(string paybill = null)
         {
+            RequirePullToken();
             try
             {
                 using (var ctx = new MobileEntities())
@@ -249,13 +251,81 @@ namespace S_Mobile.Controllers
         }
 
         /// <summary>
+        /// Reports the missed C2B transactions (running-balance residuals) over the last N days.
+        /// Misses older than the 48h Pull window are reported with Recoverable=false.
+        /// </summary>
+        [HttpGet]
+        [Route("api/mpesapull/misses")]
+        public Logging.Results<List<MpesaGap>> MpesaPullMisses(string paybill = null, int days = 7)
+        {
+            RequirePullToken();
+            try
+            {
+                if (days < 1)
+                {
+                    days = 1;
+                }
+                if (days > 60)
+                {
+                    days = 60;
+                }
+
+                using (var ctx = new MobileEntities())
+                {
+                    var service = new MpesaPullService(ctx);
+                    return service.CheckGapsRange(paybill, DateTime.Today.AddDays(-days), DateTime.Today.AddDays(1));
+                }
+            }
+            catch (Exception ex)
+            {
+                Logging.Logging.ReportError(ex);
+                return new Logging.Results<List<MpesaGap>>() { Code = -1, Desc = ex.Message };
+            }
+        }
+
+        /// <summary>
+        /// One-time registration of a shortcode for Pull Transactions.
+        /// Body: { "ShortCode": "4113871", "NominatedNumber": "254710563359", "CallBackUrl": "https://.../api/confirm" }
+        /// </summary>
+        [HttpPost]
+        [Route("api/mpesapull/register")]
+        public Logging.Results<PullRegisterResponse> MpesaPullRegister(MpesaPullRegisterRequest request)
+        {
+            RequirePullToken();
+            try
+            {
+                if (request == null || string.IsNullOrWhiteSpace(request.ShortCode) || string.IsNullOrWhiteSpace(request.NominatedNumber))
+                {
+                    return new Logging.Results<PullRegisterResponse>()
+                    {
+                        Code = -1,
+                        Desc = "ShortCode and NominatedNumber are required."
+                    };
+                }
+
+                using (var ctx = new MobileEntities())
+                {
+                    var service = new MpesaPullService(ctx);
+                    return service.RegisterShortcode(request.ShortCode, request.NominatedNumber, request.CallBackUrl);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logging.Logging.ReportError(ex);
+                return new Logging.Results<PullRegisterResponse>() { Code = -1, Desc = ex.Message };
+            }
+        }
+
+        /// <summary>
         /// Finds gaps and recovers the missing transactions via the Safaricom Pull Transactions API,
         /// inserting them and handing them to the same paybill processing used by /api/confirm.
+        /// Misses older than the 48h Pull window are reported but skipped.
         /// </summary>
         [HttpPost]
         [Route("api/mpesapull/recover")]
         public Logging.Results<MpesaPullRunResult> MpesaPullRecover(MpesaPullRequest request)
         {
+            RequirePullToken();
             try
             {
                 using (var ctx = new MobileEntities())
@@ -268,6 +338,29 @@ namespace S_Mobile.Controllers
             {
                 Logging.Logging.ReportError(ex);
                 return new Logging.Results<MpesaPullRunResult>() { Code = -1, Desc = ex.Message };
+            }
+        }
+
+        /// <summary>
+        /// Guards the reconciliation endpoints. When MpesaPull:Token is configured, callers must
+        /// send the same value in the X-Pull-Token header (these endpoints write payment rows).
+        /// </summary>
+        private void RequirePullToken()
+        {
+            var expected = System.Configuration.ConfigurationManager.AppSettings["MpesaPull:Token"];
+            if (string.IsNullOrWhiteSpace(expected))
+            {
+                return;
+            }
+
+            IEnumerable<string> values;
+            var provided = Request.Headers.TryGetValues("X-Pull-Token", out values)
+                ? values.FirstOrDefault()
+                : null;
+
+            if (!string.Equals(provided, expected, StringComparison.Ordinal))
+            {
+                throw new HttpResponseException(System.Net.HttpStatusCode.Unauthorized);
             }
         }
     }

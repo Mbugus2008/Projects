@@ -16,27 +16,11 @@
 
 package com.trimline.paul.m_branch;
 
-import android.app.Activity;
-import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.Bundle;
-import android.util.Log;
-import android.view.View;
-import android.view.Window;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.ListView;
-import android.widget.TextView;
-import android.widget.Toast;
-
-
-
 import java.util.Set;
+
+import javax.naming.Context;
+import javax.swing.text.View;
+import javax.swing.text.html.ListView;
 
 /**
  * This Activity appears as a dialog. It lists any paired devices and
