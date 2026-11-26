@@ -7,25 +7,6 @@
     var transactions = Model.Sections.FirstOrDefault(section => string.Equals(section.Title, "Transactions", StringComparison.OrdinalIgnoreCase));
     var management = transactions?.Management;
     var overview = management?.Overview ?? [];
-    var flow = Model.Flow;
-    var typeTrendChart = flow?.Chart;
-    var typeTrendTotals = flow is null
-        ? new List<(string Name, decimal Current, decimal Previous, decimal? Change)>()
-        : flow.Streams
-            .OrderByDescending(stream => stream.CurrentAmount)
-            .Select(stream => (Name: stream.Name, Current: stream.CurrentAmount, Previous: stream.PreviousAmount, Change: stream.ChangePercent))
-            .ToList();
-    var typeTrendGrandTotal = typeTrendTotals.Sum(item => item.Current);
-    var flowChange = flow is null || flow.PreviousTotal <= 0
-        ? (decimal?)null
-        : (flow.CurrentTotal - flow.PreviousTotal) / flow.PreviousTotal * 100m;
-    var typeTrendPeak = 0;
-    if (typeTrendChart is not null && typeTrendChart.Values.Count > 0)
-    {
-        typeTrendPeak = typeTrendChart.Values.Max();
-    }
-    var vehiclesPerDay = typeTrendChart?.OverlayValues ?? [];
-    var vehiclesAverage = vehiclesPerDay.Count == 0 ? 0 : (int)Math.Round(vehiclesPerDay.Average());
     var heroChart = management?.CollectionsTrendChart
         ?? management?.TopMatatusChart
         ?? management?.AgentPerformanceChart
@@ -39,7 +20,7 @@
         .Where(chart => chart is not null && !string.Equals(chart!.Id, heroChart?.Id, StringComparison.OrdinalIgnoreCase))
         .Select(chart => chart!)
         .ToList();
-    var chartsToRender = new[] { typeTrendChart, heroChart }
+    var chartsToRender = new[] { heroChart }
         .Where(chart => chart is not null)
         .Select(chart => chart!)
         .Concat(widgetCharts)
@@ -598,199 +579,6 @@
             min-height: 240px;
         }
 
-        /* ── Futuristic flow panel (transaction type stream) ───────────────── */
-        .pulse {
-            position: relative;
-            overflow: hidden;
-            margin-bottom: 18px;
-            padding: 22px 22px 14px;
-            border-radius: 28px;
-            border: 1px solid rgba(34, 211, 167, 0.28);
-            background:
-                radial-gradient(circle at 12% -20%, rgba(34, 211, 167, 0.22), transparent 46%),
-                radial-gradient(circle at 88% 0%, rgba(56, 189, 248, 0.18), transparent 42%),
-                radial-gradient(circle at 50% 120%, rgba(248, 148, 34, 0.12), transparent 52%),
-                linear-gradient(160deg, #04121a 0%, #061d26 48%, #04121a 100%);
-            box-shadow: 0 30px 70px -40px rgba(4, 18, 26, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
-            color: #e6f7f1;
-        }
-
-        .pulse::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-            background-image:
-                linear-gradient(rgba(34, 211, 167, 0.07) 1px, transparent 1px),
-                linear-gradient(90deg, rgba(34, 211, 167, 0.07) 1px, transparent 1px);
-            background-size: 46px 46px;
-            -webkit-mask-image: radial-gradient(circle at 50% 30%, #000 20%, transparent 78%);
-            mask-image: radial-gradient(circle at 50% 30%, #000 20%, transparent 78%);
-        }
-
-        .pulse::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-            background: linear-gradient(90deg, transparent, rgba(34, 211, 167, 0.10), transparent);
-            transform: translateX(-100%);
-            animation: pulse-scan 7s linear infinite;
-        }
-
-        @@keyframes pulse-scan {
-            to { transform: translateX(100%); }
-        }
-
-        .pulse-head {
-            position: relative;
-            z-index: 1;
-            display: flex;
-            justify-content: space-between;
-            gap: 18px;
-            align-items: flex-start;
-            flex-wrap: wrap;
-        }
-
-        .pulse-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-family: var(--mono);
-            font-size: 10px;
-            letter-spacing: .22em;
-            text-transform: uppercase;
-            color: #22d3a7;
-        }
-
-        .pulse-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 999px;
-            background: #22d3a7;
-            animation: pulse-beat 2.2s ease-out infinite;
-        }
-
-        @@keyframes pulse-beat {
-            0% { box-shadow: 0 0 0 0 rgba(34, 211, 167, .65); }
-            70% { box-shadow: 0 0 0 12px rgba(34, 211, 167, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(34, 211, 167, 0); }
-        }
-
-        .pulse-title {
-            margin: 10px 0 6px;
-            font-size: clamp(22px, 2.4vw, 30px);
-            line-height: 1.05;
-            letter-spacing: -.02em;
-            color: #f2fbf7;
-        }
-
-        .pulse-copy {
-            max-width: 62ch;
-            font-size: 13px;
-            line-height: 1.55;
-            color: rgba(214, 236, 229, 0.68);
-        }
-
-        .pulse-chips {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            justify-content: flex-end;
-        }
-
-        .pulse-chip {
-            display: inline-flex;
-            flex-direction: column;
-            gap: 2px;
-            min-width: 116px;
-            padding: 9px 12px;
-            border-radius: 16px;
-            border: 1px solid rgba(34, 211, 167, 0.22);
-            background: rgba(9, 38, 48, 0.72);
-            box-shadow: inset 0 0 18px rgba(34, 211, 167, 0.08);
-        }
-
-        .pulse-chip span {
-            font-family: var(--mono);
-            font-size: 9px;
-            letter-spacing: .16em;
-            text-transform: uppercase;
-            color: rgba(159, 217, 208, 0.72);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .pulse-chip strong {
-            font-family: "Space Grotesk", sans-serif;
-            font-size: 16px;
-            color: #7ff3d0;
-        }
-
-        .pulse-chip.is-total {
-            border-color: rgba(34, 211, 167, 0.45);
-            background: rgba(12, 52, 62, 0.9);
-        }
-
-        .pulse-chip.is-total strong {
-            color: #b9ffe9;
-        }
-
-        .pulse-chip span.up {
-            color: #4ade80;
-        }
-
-        .pulse-chip span.down {
-            color: #fb7185;
-        }
-
-        .pulse-chip span.flat {
-            color: rgba(159, 217, 208, 0.72);
-        }
-
-        .pulse-canvas {
-            position: relative;
-            z-index: 1;
-            margin-top: 14px;
-            min-height: 320px;
-        }
-
-        /* Distinct-vehicles strip that sits directly under the bands, sharing their columns. */
-        .pulse-vehicles {
-            position: relative;
-            z-index: 1;
-            margin-top: 2px;
-            padding-top: 6px;
-            border-top: 1px solid rgba(34, 211, 167, 0.10);
-        }
-
-        .pulse-vehicles-label {
-            font-family: var(--mono);
-            font-size: 9px;
-            letter-spacing: .18em;
-            text-transform: uppercase;
-            color: rgba(226, 253, 255, 0.55);
-            margin-bottom: 2px;
-            padding-left: 44px;
-        }
-
-        .pulse-foot {
-            position: relative;
-            z-index: 1;
-            display: flex;
-            gap: 16px;
-            flex-wrap: wrap;
-            margin-top: 8px;
-            padding-top: 10px;
-            border-top: 1px solid rgba(34, 211, 167, 0.14);
-            font-family: var(--mono);
-            font-size: 9.5px;
-            letter-spacing: .14em;
-            text-transform: uppercase;
-            color: rgba(159, 217, 208, 0.6);
-        }
-
         .hero-side {
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
             margin-top: 16px;
@@ -1088,19 +876,6 @@
 
             .chart-canvas-small {
                 min-height: 220px;
-            }
-
-            .pulse {
-                padding: 16px 14px 10px;
-                border-radius: 22px;
-            }
-
-            .pulse-chips {
-                justify-content: flex-start;
-            }
-
-            .pulse-canvas {
-                min-height: 280px;
             }
 
             .table-wrap {
@@ -1447,55 +1222,6 @@
 <body>
     @await Html.PartialAsync("_DashboardNav")
     <main class="shell">
-        @if (typeTrendChart is not null && flow is not null)
-        {
-            <section class="pulse" aria-label="@typeTrendChart.Title">
-                <div class="pulse-head">
-                    <div>
-                        <div class="pulse-tag"><span class="pulse-dot"></span>Last 7 days · compared with the 7 before</div>
-                        <h2 class="pulse-title">@typeTrendChart.Title</h2>
-                        <p class="pulse-copy">Every collection for the last seven days, streamed by what the money was for. Each band is measured against the same seven days before it, so a widening band is a stream growing and a thinning one is collections falling away.</p>
-                    </div>
-                    <div class="pulse-chips">
-                        <div class="pulse-chip is-total">
-                            <span>7-day total</span>
-                            <strong>@flow.CurrentTotal.ToString("N0")</strong>
-                            <span class="@(flowChange is null ? "flat" : flowChange >= 0 ? "up" : "down")">
-                                @(flowChange is null
-                                    ? "no baseline yet"
-                                    : $"{(flowChange >= 0 ? "▲" : "▼")} {Math.Abs(flowChange.Value).ToString("0.#")}% vs prior 7d")
-                            </span>
-                        </div>
-                        @foreach (var stream in typeTrendTotals.Take(3))
-                        {
-                            var share = typeTrendGrandTotal == 0 ? 0m : stream.Current / typeTrendGrandTotal * 100m;
-                            <div class="pulse-chip">
-                                <span>@stream.Name</span>
-                                <strong>@stream.Current.ToString("N0")</strong>
-                                <span class="@(stream.Change is null ? "flat" : stream.Change >= 0 ? "up" : "down")">
-                                    @(stream.Change is null
-                                        ? $"{share:0.#}% of flow"
-                                        : $"{(stream.Change >= 0 ? "▲" : "▼")} {Math.Abs(stream.Change.Value).ToString("0.#")}% vs prior")
-                                </span>
-                            </div>
-                        }
-                    </div>
-                </div>
-                <div id="@typeTrendChart.Id" class="pulse-canvas"></div>
-                <div class="pulse-foot">
-                    <span>@flow.WindowStart.ToString("dd MMM") – @flow.WindowEnd.ToString("dd MMM")</span>
-                    <span>@typeTrendChart.Series.Count stream@(typeTrendChart.Series.Count == 1 ? "" : "s")</span>
-                    @if (vehiclesPerDay.Count > 0)
-                    {
-                        <span>avg @vehiclesAverage vehicles/day</span>
-                        <span>peak @vehiclesPerDay.Max() units</span>
-                    }
-                    <span>busiest day @typeTrendPeak.ToString("N0")</span>
-                    <span>read @Model.RetrievedAt.ToString("HH:mm:ss")</span>
-                </div>
-            </section>
-        }
-
         <section class="masthead">
             <div class="masthead-grid">
                 <div>
@@ -1944,9 +1670,6 @@
                 };
 
                 let options;
-                // Some chart types need a follow-up pass once ApexCharts has measured the plot
-                // area (the vehicle strip under the flow chart aligns to it).
-                let afterRender = null;
 
                 if (chart.Type === 'bar') {
                     options = {
@@ -1981,152 +1704,6 @@
                             }
                         }]
                     };
-                } else if (chart.Type === 'typetrend') {
-                    // Futuristic stacked stream: one glowing band per transaction type. The distinct
-                    // vehicle count is drawn as its own slim chart underneath - putting a line in
-                    // this series list would stop ApexCharts stacking the area bands.
-                    const neon = ['#22d3a7', '#38bdf8', '#f8b64c', '#a78bfa', '#f472b6', '#facc15', '#94a3b8'];
-                    // Few buckets (a 3-day week, a young day) read better with straight edges and dots;
-                    // a full day of hours reads better as a smoothed stream with no markers.
-                    const bucketCount = chart.Labels.length;
-                    const overlayName = chart.OverlayName || 'Distinct vehicles';
-                    const overlayValues = Array.isArray(chart.OverlayValues) && chart.OverlayValues.length === bucketCount
-                        ? chart.OverlayValues
-                        : [];
-                    options = {
-                        ...base,
-                        colors: neon,
-                        chart: {
-                            ...base.chart,
-                            type: 'area',
-                            height: container.classList.contains('pulse-canvas') ? 300 : 280,
-                            stacked: true,
-                            background: 'transparent',
-                            dropShadow: { enabled: true, top: 0, left: 0, blur: 10, opacity: 0.45, color: '#22d3a7' }
-                        },
-                        series: (chart.Series || []).map((stream) => ({ name: stream.Name, data: stream.Values })),
-                        stroke: {
-                            curve: bucketCount <= 6 ? 'straight' : 'smooth',
-                            width: 1.6
-                        },
-                        markers: {
-                            size: bucketCount <= 8 ? 3 : 0,
-                            strokeWidth: 0,
-                            hover: { size: 5 }
-                        },
-                        fill: {
-                            type: 'gradient',
-                            gradient: {
-                                shadeIntensity: 1,
-                                opacityFrom: 0.9,
-                                opacityTo: 0.25,
-                                stops: [0, 92, 100]
-                            }
-                        },
-                        legend: {
-                            show: true,
-                            position: 'top',
-                            horizontalAlign: 'left',
-                            fontSize: '11px',
-                            fontFamily: 'JetBrains Mono, monospace',
-                            labels: { colors: '#9fd9d0' },
-                            markers: { radius: 3, offsetX: -2 },
-                            itemMargin: { horizontal: 10, vertical: 2 }
-                        },
-                        xaxis: {
-                            categories: chart.Labels,
-                            axisBorder: { color: 'rgba(34, 211, 167, .25)' },
-                            axisTicks: { show: false },
-                            labels: { style: { colors: '#7fb3ab', fontSize: '10px', fontFamily: 'JetBrains Mono, monospace' } }
-                        },
-                        yaxis: {
-                            labels: {
-                                style: { colors: '#7fb3ab', fontFamily: 'JetBrains Mono, monospace' },
-                                formatter: (value) => value >= 1000000
-                                    ? (value / 1000000).toFixed(1) + 'M'
-                                    : value >= 1000
-                                        ? (value / 1000).toFixed(value >= 10000 ? 0 : 1) + 'k'
-                                        : Math.round(value)
-                            }
-                        },
-                        grid: {
-                            borderColor: 'rgba(34, 211, 167, .12)',
-                            strokeDashArray: 3
-                        },
-                        tooltip: {
-                            theme: 'dark',
-                            y: { formatter: (value) => value.toLocaleString() }
-                        },
-                        responsive: [{
-                            breakpoint: 760,
-                            options: {
-                                chart: { height: 240 },
-                                legend: { fontSize: '10px' },
-                                xaxis: { labels: { style: { fontSize: '9px' } } }
-                            }
-                        }]
-                    };
-
-                    if (overlayValues.length > 0) {
-                        afterRender = () => {
-                            const wrap = document.createElement('div');
-                            wrap.className = 'pulse-vehicles';
-
-                            const caption = document.createElement('div');
-                            caption.className = 'pulse-vehicles-label';
-                            caption.textContent = overlayName + ' per day';
-
-                            const holder = document.createElement('div');
-                            wrap.appendChild(caption);
-                            wrap.appendChild(holder);
-                            container.parentElement.insertBefore(wrap, container.nextSibling);
-
-                            // Match the band chart's plot area so a day reads as one column.
-                            const hostBox = container.getBoundingClientRect();
-                            const gridEl = container.querySelector('.apexcharts-grid');
-                            let padLeft = 44;
-                            let padRight = 10;
-                            if (gridEl) {
-                                const gridBox = gridEl.getBoundingClientRect();
-                                padLeft = Math.max(0, Math.round(gridBox.left - hostBox.left));
-                                padRight = Math.max(0, Math.round(hostBox.right - gridBox.right));
-                            }
-
-                            new ApexCharts(holder, {
-                                chart: {
-                                    type: 'line',
-                                    height: 92,
-                                    fontFamily: 'JetBrains Mono, monospace',
-                                    group: 'flow-' + chart.Id,
-                                    toolbar: { show: false },
-                                    background: 'transparent',
-                                    animations: { easing: 'easeinout', speed: 400 }
-                                },
-                                series: [{ name: overlayName, data: overlayValues }],
-                                colors: ['#e2fdff'],
-                                stroke: { curve: 'straight', width: 2, dashArray: 4 },
-                                markers: { size: 3, strokeWidth: 0, hover: { size: 5 } },
-                                dataLabels: { enabled: false },
-                                legend: { show: false },
-                                xaxis: {
-                                    categories: chart.Labels,
-                                    labels: { show: false },
-                                    axisBorder: { show: false },
-                                    axisTicks: { show: false },
-                                    tooltip: { enabled: false }
-                                },
-                                yaxis: { show: false, min: 0, forceNiceScale: true, tickAmount: 2 },
-                                grid: {
-                                    padding: { left: padLeft, right: padRight },
-                                    borderColor: 'rgba(34, 211, 167, .10)',
-                                    strokeDashArray: 3,
-                                    xaxis: { lines: { show: false } },
-                                    yaxis: { lines: { show: false } }
-                                },
-                                tooltip: { theme: 'dark', y: { formatter: (value) => value.toLocaleString() } }
-                            }).render();
-                        };
-                    }
                 } else if (chart.Type === 'line') {
                     options = {
                         ...base,
@@ -2196,11 +1773,7 @@
                     };
                 }
 
-                new ApexCharts(container, options).render().then(() => {
-                    if (afterRender) {
-                        afterRender();
-                    }
-                });
+                new ApexCharts(container, options).render();
             });
         })();
     </script>
