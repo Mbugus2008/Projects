@@ -324,6 +324,8 @@
     <Compile Include="Models\sms\Blank.cs" />
     <Compile Include="Models\sms\Africas.cs" />
     <Compile Include="Models\sms\AfricasTalkingGateway.cs" />
+    <Compile Include="Models\sms\Mobilesasa.cs" />
+    <Compile Include="Models\sms\Mobilesasms.cs" />
     <Compile Include="Models\sms\zetta.cs" />
     <Compile Include="Models\sms\Zettasms.cs" />
     <Compile Include="Models\Sms_keyword.cs">

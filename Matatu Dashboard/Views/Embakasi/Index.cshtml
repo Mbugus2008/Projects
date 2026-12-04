@@ -1,0 +1,683 @@
+@model Matatu_Dashboard.Models.EmbakasiDashboardViewModel
+@{
+    Layout = null;
+    var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
+    var baseUrl = string.IsNullOrWhiteSpace(pathBase) ? "/embakasi" : $"{pathBase}/embakasi";
+
+    string Money(decimal value) => "KES " + value.ToString("N0");
+    string Num(decimal value) => value.ToString("N0");
+    string Short(decimal value) => Math.Abs(value) >= 1_000_000
+        ? "KES " + (value / 1_000_000m).ToString("0.00") + "M"
+        : Math.Abs(value) >= 10_000
+            ? "KES " + (value / 1_000m).ToString("0.0") + "K"
+            : Money(value);
+
+    var mixTotal = Model.TypeMix.Sum(slice => slice.Amount);
+    const double radius = 70;
+    var circumference = 2 * Math.PI * radius;
+    double offset = 0;
+
+    var vehicleRows = Model.Vehicles.Take(16).ToList();
+    var pulseMax = Model.Pulse.Count == 0 ? 0m : Model.Pulse.Max(day => day.Total);
+    if (pulseMax <= 0) { pulseMax = 1m; }
+    var selected = Model.Range;
+    var fromValue = Model.RangeStart.ToString("yyyy-MM-dd");
+    var toValue = Model.RangeEnd.AddDays(-1).ToString("yyyy-MM-dd");
+    var vehQuery = string.IsNullOrWhiteSpace(Model.VehicleFilter) ? string.Empty : "?vehicles=" + Uri.EscapeDataString(Model.VehicleFilter);
+    var vehQueryAmp = string.IsNullOrWhiteSpace(Model.VehicleFilter) ? string.Empty : "&vehicles=" + Uri.EscapeDataString(Model.VehicleFilter);
+    var refreshUrl = Model.IsCustomRange
+        ? $"{baseUrl}?from={fromValue}&to={toValue}{vehQueryAmp}"
+        : $"{baseUrl}/{selected}{vehQuery}";
+    var lastDay = Model.RangeEnd.AddDays(-1).Date;
+    var periodText = Model.RangeStart.Date == lastDay
+        ? Model.RangeStart.ToString("dd MMM yyyy")
+        : $"{Model.RangeStart.ToString("dd MMM")} – {lastDay.ToString("dd MMM yyyy")}";
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#003060" />
+    <title>@ViewData["Title"]</title>
+    <link rel="icon" type="image/png" href="~/img/embashuttle.png" />
+    <link rel="apple-touch-icon" href="~/img/embashuttle.png" />
+    <style>
+        :root {
+            /* brand palette sampled from the Embakasi Shuttle logo */
+            --brand: #003060;      /* navy   - the plane */
+            --brand2: #0B4E86;     /* lighter navy for the header gradient */
+            --accent: #E11D2C;     /* red    - the swoosh */
+            --accent2: #1070F0;    /* bright blue - the wordmark */
+            --steel: #909090;      /* grey   - the highlight */
+            --ink: #14243A; --muted: #6B7280;
+            --bg: #F3F5F9; --card: #FFFFFF; --line: #E1E5EC; --green: #2E7D32; --red: #E11D2C;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+        header {
+            background: linear-gradient(135deg, var(--brand) 0%, var(--brand2) 62%, #1A6AB8 100%); color: #fff; padding: 12px 22px;
+            display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
+            box-shadow: 0 2px 10px rgba(0, 48, 96, .35); border-bottom: 3px solid var(--accent);
+        }
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .brand img { height: 44px; width: auto; border-radius: 8px; background: #fff; padding: 3px 6px; }
+        .brand .txt { display: flex; flex-direction: column; }
+        .brand b { font-size: 19px; letter-spacing: .5px; }
+        .brand span { font-size: 12px; opacity: .9; }
+        .hstats { display: flex; gap: 22px; flex-wrap: wrap; }
+        .hstats div { display: flex; flex-direction: column; }
+        .hstats b { font-size: 19px; font-variant-numeric: tabular-nums; }
+        .hstats span { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
+
+        .ribbon {
+            background: #F6F8FB; border-bottom: 1px solid var(--line); box-shadow: 0 2px 6px rgba(16,24,40,.06);
+            display: flex; padding: 6px 10px; flex-wrap: wrap; align-items: center; gap: 8px;
+        }
+        .rbtn {
+            border: 0; background: transparent; color: var(--ink); border-radius: 6px; padding: 6px 10px;
+            font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; text-decoration: none;
+            display: inline-flex; align-items: center; gap: 6px;
+        }
+        .rbtn:hover { background: #E7EDF6; }
+        .rbtn.active { background: #D9E6F7; color: var(--brand); box-shadow: inset 0 0 0 1px #B4CDEA, inset 0 -2px 0 var(--accent); }
+        .rbtn svg { width: 18px; height: 18px; flex: none; }
+        .dateform { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin: 0; }
+        .rdate {
+            border: 1px solid #D8DEE9; border-radius: 7px; padding: 4px 7px; font: inherit; font-size: 12px;
+            background: #fff; color: var(--ink); min-height: 32px;
+        }
+        .dash { color: var(--muted); font-size: 12px; }
+        .vehfield { position: relative; display: inline-flex; flex: 0 0 auto; }
+        .rsearch {
+            border: 1px solid #D8DEE9; border-radius: 7px; padding: 4px 9px; font: inherit; font-size: 12px;
+            background: #fff; color: var(--ink); min-height: 32px; min-width: 230px;
+        }
+        .rsearch::placeholder { color: #9AA5B4; }
+        .vehsuggest {
+            position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 100%; max-height: 224px;
+            overflow-y: auto; padding: 4px; background: #fff; border: 1px solid #D8DEE9; border-radius: 9px;
+            box-shadow: 0 10px 24px rgba(16,24,40,.16); text-align: left;
+        }
+        .vehsuggest[hidden] { display: none; }
+        .vehsuggest button {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+            border: 0; background: none; padding: 6px 8px; border-radius: 6px; font: inherit; font-size: 12px;
+            color: var(--ink); cursor: pointer; white-space: nowrap;
+        }
+        .vehsuggest button small { color: var(--muted); font-size: 10.5px; }
+        .vehsuggest button:hover, .vehsuggest button.sel { background: #E7EDF6; color: var(--brand); font-weight: 600; }
+        .vehsuggest .none { padding: 6px 8px; font-size: 11.5px; color: var(--muted); }
+        .sep { width: 1px; height: 26px; background: #E1E6EF; margin: 0 4px; }
+        #updated { font-size: 12px; color: var(--muted); margin-left: auto; }
+        #error {
+            display: none; max-width: 1200px; margin: 14px auto 0; padding: 12px 16px; border-radius: 10px;
+            background: #FDECEA; border: 1px solid #F5C6C4; color: #B3261E; font-size: 14px;
+        }
+        main { max-width: 1200px; margin: 20px auto; padding: 0 16px 40px; }
+
+        /* ---- futuristic cards (same treatment as the Metro analytics page) ---- */
+        .fxcard {
+            position: relative; margin: 0 0 18px; padding: 14px 16px 12px; border-radius: 18px; overflow: hidden;
+            background: radial-gradient(120% 150% at 0% 0%, rgba(16,112,240,.34), transparent 58%),
+                        radial-gradient(120% 150% at 100% 0%, rgba(225,29,44,.20), transparent 56%),
+                        linear-gradient(155deg, #04101F 0%, #08192C 55%, #050F1C 100%);
+            border: 1px solid rgba(16,112,240,.24);
+            box-shadow: 0 14px 34px rgba(3,10,20,.34), inset 0 0 46px rgba(16,112,240,.10);
+        }
+        .fxcard::after {
+            content: ""; position: absolute; left: -10%; right: -10%; top: -55%; height: 80%; pointer-events: none;
+            background: conic-gradient(from 180deg, rgba(16,112,240,.20), rgba(225,29,44,.14), rgba(34,184,217,.16), rgba(16,112,240,.20));
+            filter: blur(46px); opacity: .55;
+        }
+        .fxgrid {
+            position: absolute; inset: 0; pointer-events: none;
+            background-image: linear-gradient(rgba(120,170,255,.08) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(120,170,255,.08) 1px, transparent 1px);
+            background-size: 30px 30px;
+            -webkit-mask-image: radial-gradient(75% 85% at 50% 30%, #000 35%, transparent 100%);
+            mask-image: radial-gradient(75% 85% at 50% 30%, #000 35%, transparent 100%);
+        }
+        .fxhead { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+        .fxtitle { font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; font-weight: 800; color: #7FA9D8; }
+        .fxsub { font-size: 11.5px; color: #6E93BE; }
+        .fxkpi { display: flex; gap: 22px; flex-wrap: wrap; position: relative; margin: 4px 0 8px; }
+        .fxkpi b { display: block; font-size: 17px; color: #EAF4FF; font-variant-numeric: tabular-nums; }
+        .fxkpi span { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: #7FA3D0; }
+
+        #typeChartWrap { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; position: relative; }
+        #typeChart { flex: 0 0 230px; max-width: 100%; }
+        #typeChart svg { width: 100%; height: auto; display: block; }
+        #typeChart circle[data-len] { transition: stroke-dasharray .9s cubic-bezier(.22,.9,.24,1); }
+        .fxlegend { flex: 1; min-width: 220px; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 16px; }
+        .fxlegend .lg { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #CFE2FA; min-width: 0; }
+        .fxlegend .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+        .fxlegend .nm2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .fxlegend b { font-variant-numeric: tabular-nums; color: #EAF4FF; }
+        .fxlegend i { font-style: normal; color: #7FA3D0; font-size: 11px; font-variant-numeric: tabular-nums; }
+        .fxempty { position: relative; color: #7FA3D0; font-size: 13px; padding: 26px 6px; }
+
+        #expTable { position: relative; overflow-x: auto; margin-top: 2px; }
+        .fxtbl { min-width: 700px; display: flex; flex-direction: column; gap: 3px; }
+        .fxrow {
+            display: grid; grid-template-columns: 1.15fr .75fr .6fr .9fr .95fr .95fr 1.15fr; align-items: center; gap: 8px;
+            padding: 7px 9px; border-radius: 9px; font-size: 12.5px; color: #CFE2FA; font-variant-numeric: tabular-nums;
+        }
+        .fxrow > span:nth-child(n+2) { text-align: right; }
+        .fxrow.fxhdr { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: #7FA3D0; padding: 0 9px 1px; }
+        .fxrow.body { background: rgba(120,170,255,.05); border: 1px solid rgba(120,170,255,.13); }
+        .fxrow.total { background: rgba(120,170,255,.13); border: 1px solid rgba(120,170,255,.26); font-weight: 700; color: #EAF4FF; }
+        .fxrow .nm { display: flex; align-items: center; gap: 8px; color: #EAF4FF; font-weight: 600; text-align: left; min-width: 0; }
+        .fxrow .nm i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #4C9AFF; }
+        .fxrow .neg { color: #FB7185; }
+        .fxrow .pos { color: #34D399; }
+        .covwrap { display: flex; align-items: center; gap: 7px; justify-content: flex-end; }
+        .cov { flex: 1; min-width: 32px; height: 6px; border-radius: 4px; background: rgba(120,170,255,.18); overflow: hidden; }
+        .cov i { display: block; height: 100%; border-radius: 4px; }
+        .covwrap b { min-width: 34px; text-align: right; color: #EAF4FF; font-size: 11.5px; }
+        .fxnote { position: relative; margin-top: 7px; font-size: 11px; color: #7FA3D0; }
+
+        /* ---- collection pulse ---- */
+        .pulse { position: relative; display: flex; align-items: flex-end; gap: 10px; height: 210px; margin: 8px 0 2px; }
+        .pcol { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; height: 100%; min-width: 0; }
+        .pstack { width: 100%; max-width: 64px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 2px; }
+        .pseg { width: 100%; border-radius: 4px; transition: height .8s cubic-bezier(.22,.9,.24,1); }
+        .plabel { font-size: 11px; color: #7FA3D0; letter-spacing: .04em; }
+        .pval { font-size: 11px; color: #CFE2FA; font-variant-numeric: tabular-nums; }
+        .pcol.today .plabel { color: #EAF4FF; font-weight: 700; }
+
+        /* ---- fleet strip ---- */
+        .fleetricks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; position: relative; }
+        .trick { background: rgba(120,170,255,.06); border: 1px solid rgba(120,170,255,.14); border-radius: 12px; padding: 10px 12px; }
+        .trick span { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #7FA3D0; }
+        .trick b { display: block; font-size: 17px; color: #EAF4FF; font-variant-numeric: tabular-nums; margin-top: 2px; }
+        .trick b.alert { color: #FF5C6C; }
+        .trick.alerttile { border-color: rgba(255,92,108,.45); background: rgba(255,92,108,.10); }
+        .splitbar { display: flex; height: 16px; border-radius: 9px; overflow: hidden; gap: 2px; margin: 10px 0 8px; position: relative; }
+        .splitbar i { display: block; height: 100%; transition: flex-grow .8s cubic-bezier(.22,.9,.24,1); }
+        .alert { color: #FF5C6C; font-weight: 700; }
+        .trick i { font-style: normal; font-size: 11px; color: #7FA3D0; }
+
+        @@media (max-width: 860px) {
+            #typeChart { flex-basis: 190px; }
+            .fxcard { padding: 12px 12px 8px; }
+            header { padding: 12px 14px; }
+        }
+        /* ---- phones ---- */
+        @@media (max-width: 700px) {
+            body { -webkit-text-size-adjust: 100%; }
+            header { gap: 10px; }
+            .brand img { height: 34px; }
+            .brand b { font-size: 16px; letter-spacing: .3px; }
+            .brand .txt span { font-size: 10.5px; }
+            .hstats { display: flex; gap: 16px; }
+            .hstats div:nth-child(2), .hstats div:nth-child(4) { display: none; }
+            .hstats b { font-size: 15px; }
+            .hstats span { font-size: 9px; }
+
+            .ribbon { flex-wrap: wrap; padding: 6px 8px; row-gap: 6px; }
+            .rbtn { flex: 0 0 auto; min-height: 34px; }
+            .dateform { flex: 1 1 100%; flex-wrap: wrap; order: 5; }
+            .rdate { flex: 1 1 118px; min-width: 0; }
+            .dash { display: none; }
+            .rsearch { width: 100%; min-width: 0; }
+            .vehfield { flex: 1 1 100%; min-width: 0; }
+            .dateform .rbtn { flex: 1 1 100%; min-height: 34px; }
+            #updated { flex: 0 0 auto; font-size: 11px; white-space: nowrap; }
+
+            main { margin: 12px auto; padding: 0 10px 26px; }
+            .fxcard { border-radius: 14px; margin-bottom: 12px; }
+            .fxtitle { font-size: 10.5px; letter-spacing: .12em; }
+            .fxsub { font-size: 10.5px; }
+            .fxkpi { gap: 14px; }
+            .fxkpi b { font-size: 15px; }
+            .fxkpi span { font-size: 9.5px; }
+
+            #typeChartWrap { flex-direction: column; gap: 10px; }
+            #typeChart { flex: 0 0 auto; width: 175px; align-self: center; }
+            .fxlegend { grid-template-columns: 1fr; width: 100%; }
+
+            .fxtbl { min-width: 0; }
+            .fxrow { grid-template-columns: 1.15fr .9fr .9fr .9fr 1.1fr; gap: 5px; font-size: 11.5px; padding: 6px 7px; }
+            .fxrow > *:nth-child(2), .fxrow > *:nth-child(3) { display: none; }
+            .fxrow.fxhdr { font-size: 9px; }
+            .covwrap b { min-width: 28px; font-size: 10.5px; }
+
+            .pulse { height: 160px; gap: 6px; }
+            .pstack { max-width: 44px; }
+            .pval { font-size: 9.5px; }
+            .plabel { font-size: 10px; }
+
+            .fleetricks { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+            .trick b { font-size: 15px; }
+            footer { font-size: 10.5px; }
+        }
+        @@media (max-width: 420px) {
+            .brand .txt span { display: none; }
+            .fxkpi { gap: 10px; }
+            .pulse { height: 140px; }
+            .pval { display: none; }
+            .pstack { max-width: 38px; }
+        }
+        @@media print {
+            header, .ribbon { display: none !important; }
+            body { background: #fff; }
+            .fxcard { box-shadow: none; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <img src="~/img/embashuttle.png" alt="Embakasi Shuttle" />
+        <div class="txt">
+            <b>EMBAKASI SHUTTLE</b>
+        </div>
+    </div>
+    <div class="hstats">
+        <div><span>Collected &middot; svc+sav</span><b>@Short(Model.ServiceSavingsTotal)</b></div>
+        <div><span>Expected</span><b>@Short(Model.ExpectedTotal)</b></div>
+        <div><span>Variance</span><b style="color:@(Model.Variance >= 0 ? "#9BE7B4" : "#FFB4AB")">@(Model.Variance >= 0 ? "+" : "-")@Short(Math.Abs(Model.Variance))</b></div>
+    </div>
+</header>
+
+<div class="ribbon">
+    <a class="rbtn @(!Model.IsCustomRange && selected == "today" ? "active" : "")" href="@(baseUrl)/today@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2E75B6" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#2E75B6" stroke-width="1.9" /><rect x="6.8" y="12.3" width="10.4" height="5.4" rx="1.2" fill="#4C9AFF" /></svg>Today</a>
+    <a class="rbtn @(!Model.IsCustomRange && selected == "7" ? "active" : "")" href="@(baseUrl)/7@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2FA84F" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#2FA84F" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.6" rx="1.3" fill="#2FA84F" /><rect x="6.6" y="15.6" width="6" height="2.6" rx="1.3" fill="#97D9AC" /></svg>7 days</a>
+    <a class="rbtn @(!Model.IsCustomRange && selected == "30" ? "active" : "")" href="@(baseUrl)/30@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#7A5AF8" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#7A5AF8" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#7A5AF8" /><rect x="6.6" y="15.4" width="7" height="2.4" rx="1.2" fill="#C4B5FD" /></svg>30 days</a>
+    <a class="rbtn @(!Model.IsCustomRange && selected == "90" ? "active" : "")" href="@(baseUrl)/90@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#0E9F6E" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#0E9F6E" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#0E9F6E" /><rect x="6.6" y="15.4" width="4" height="2.4" rx="1.2" fill="#6EE7B7" /></svg>90 days</a>
+    <span class="sep"></span>
+    <form class="dateform" method="get" action="@baseUrl">
+        <input type="date" class="rdate" name="from" value="@fromValue" aria-label="From date" />
+        <span class="dash">–</span>
+        <input type="date" class="rdate" name="to" value="@toValue" aria-label="To date" />
+        <span class="vehfield">
+            <input type="search" class="rsearch" id="vehInput" name="vehicles" value="@Model.VehicleFilter"
+                   placeholder="Vehicle(s) — KBS193T, KBU724S" autocomplete="off" spellcheck="false"
+                   aria-label="Vehicle filter" aria-autocomplete="list" aria-controls="vehSuggest" role="combobox" aria-expanded="false" />
+            <div class="vehsuggest" id="vehSuggest" role="listbox" hidden></div>
+        </span>
+        <button type="submit" class="rbtn @(Model.IsCustomRange || Model.VehiclePlates.Count > 0 ? "active" : "")" title="Apply the selected dates and vehicles">Apply</button>
+    </form>
+    <span class="sep"></span>
+    <a class="rbtn" href="@refreshUrl"><svg viewBox="0 0 24 24" fill="none" stroke="#2FA84F" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><polyline points="21 3.2 21 9 15.2 9" /></svg>Refresh</a>
+    <span id="updated">Updated @Model.RetrievedAt.ToString("HH:mm:ss")@(Model.Truncated ? " · partially loaded" : "")</span>
+</div>
+
+<div id="error">@Model.ErrorMessage</div>
+
+<main>
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Mix by collection type</span>
+            <span class="fxsub">@periodText</span>
+        </div>
+        <div class="fxkpi">
+            <div><span>Collected (all types)</span><b>@Money(Model.CollectedTotal)</b></div>
+            <div><span>Line items</span><b>@Num(Model.LineItems)</b></div>
+            <div><span>Distinct vehicles</span><b>@Num(Model.DistinctVehicles)</b></div>
+        </div>
+
+        @if (Model.TypeMix.Count == 0)
+        {
+            <div class="fxempty">No collections recorded in this period.</div>
+        }
+        else
+        {
+            <div id="typeChartWrap">
+                <div id="typeChart">
+                    <svg viewBox="0 0 200 200" role="img" aria-label="Mix by collection type">
+                        <circle cx="100" cy="100" r="@radius" fill="none" stroke="rgba(120,170,255,.14)" stroke-width="26" />
+                        @foreach (var slice in Model.TypeMix)
+                        {
+                            var share = mixTotal <= 0 ? 0d : (double)(slice.Amount / mixTotal);
+                            var len = Math.Round(share * circumference, 2);
+                            var gap = Math.Round(circumference - len, 2);
+                            <circle cx="100" cy="100" r="@radius" fill="none" stroke="@slice.Color" stroke-width="26"
+                                    stroke-dasharray="@len.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) @gap.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
+                                    stroke-dashoffset="@((-offset).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))"
+                                    transform="rotate(-90 100 100)" data-len="@len" />
+                            offset += len;
+                        }
+                        <text x="100" y="96" text-anchor="middle" fill="#EAF4FF" font-size="15" font-weight="700">@Short(Model.CollectedTotal)</text>
+                        <text x="100" y="114" text-anchor="middle" fill="#7FA3D0" font-size="9.5" letter-spacing="1.2">COLLECTED</text>
+                    </svg>
+                </div>
+                <div class="fxlegend">
+                    @foreach (var slice in Model.TypeMix)
+                    {
+                        var share = mixTotal <= 0 ? 0d : (double)(slice.Amount / mixTotal) * 100;
+                        <div class="lg">
+                            <span class="dot" style="background:@slice.Color"></span>
+                            <span class="nm2">@slice.Label</span>
+                            <b>@Money(slice.Amount)</b>
+                            <i>@share.ToString("0.#")%</i>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Expected vs collected</span>
+            <span class="fxsub">expected = daily contribution &times; operating days &middot; service + savings only</span>
+        </div>
+        <div class="fxkpi">
+            <div><span>Expected</span><b>@Money(Model.ExpectedTotal)</b></div>
+            <div><span>Collected (svc + sav)</span><b>@Money(Model.VehiclesCollected)</b></div>
+            <div><span>Variance</span><b class="@(Model.VehiclesCollected - Model.ExpectedTotal >= 0 ? "pos" : "neg")">@((Model.VehiclesCollected - Model.ExpectedTotal >= 0 ? "+" : "-") + Money(Math.Abs(Model.VehiclesCollected - Model.ExpectedTotal)))</b></div>
+            <div><span>Vehicles</span><b>@Num(Model.Vehicles.Count)</b></div>
+        </div>
+
+        @if (Model.Vehicles.Count == 0)
+        {
+            <div class="fxempty">No vehicle activity in this period.</div>
+        }
+        else
+        {
+            <div id="expTable">
+                <div class="fxtbl">
+                    <div class="fxrow fxhdr"><span>Vehicle</span><span>Type</span><span>Days</span><span>Expected</span><span>Collected</span><span>Variance</span><span>Coverage</span></div>
+                    @foreach (var row in vehicleRows)
+                    {
+                        var cov = Math.Round(row.Coverage * 100);
+                        var covColor = row.Coverage >= 1 ? "#1070F0" : row.Coverage >= 0.8 ? "#F0A020" : "#E11D2C";
+                        <div class="fxrow body">
+                            <span class="nm"><i style="background:@covColor"></i>@row.Vehicle</span>
+                            <span>@row.VehicleType</span>
+                            <span>@row.OperatingDays</span>
+                            <span>@Num(row.Expected)</span>
+                            <span>@Num(row.Collected)</span>
+                            <span class="@(row.Variance >= 0 ? "pos" : "neg")">@((row.Variance >= 0 ? "+" : "-") + Num(Math.Abs(row.Variance)))</span>
+                            <span class="covwrap"><span class="cov"><i style="width:@cov.ToString("0", System.Globalization.CultureInfo.InvariantCulture)%;background:@covColor"></i></span><b>@cov%</b></span>
+                        </div>
+                    }
+                    <div class="fxrow total">
+                        <span class="nm">Total</span>
+                        <span></span>
+                        <span>@Model.OperatingDays</span>
+                        <span>@Num(Model.ExpectedTotal)</span>
+                        <span>@Num(Model.VehiclesCollected)</span>
+                        <span class="@(Model.VehiclesCollected - Model.ExpectedTotal >= 0 ? "pos" : "neg")">@((Model.VehiclesCollected - Model.ExpectedTotal >= 0 ? "+" : "-") + Num(Math.Abs(Model.VehiclesCollected - Model.ExpectedTotal)))</span>
+                        <span class="covwrap"><span class="cov"><i style="width:@(Model.ExpectedTotal <= 0 ? "0" : Math.Min(100, (int)(Model.VehiclesCollected / Model.ExpectedTotal * 100)).ToString())%;background:#4C9AFF"></i></span><b>@(Model.ExpectedTotal <= 0 ? "0" : Math.Min(999, (int)(Model.VehiclesCollected / Model.ExpectedTotal * 100)))%</b></span>
+                    </div>
+                </div>
+            </div>
+            @if (Model.Vehicles.Count > vehicleRows.Count)
+            {
+                <div class="fxnote">Showing the top @vehicleRows.Count of @Model.Vehicles.Count vehicles by expected amount.</div>
+            }
+        }
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Collection pulse &middot; last 7 days by type</span>
+            <span class="fxsub">@Model.Pulse.FirstOrDefault()?.Date.ToString("dd MMM") – @Model.Pulse.LastOrDefault()?.Date.ToString("dd MMM")</span>
+        </div>
+        <div class="fxkpi">
+            <div><span>7-day total</span><b>@Money(Model.PulseTotal)</b></div>
+            <div><span>Avg / day</span><b>@Money(Model.PulseTotal / 7)</b></div>            <div><span>Best day</span><b>@Model.PulseBestLabel &middot; @Short(Model.PulseBest)</b></div>
+        </div>
+
+        @if (Model.Pulse.Count == 0)
+        {
+            <div class="fxempty">No transactions in the last 7 days.</div>
+        }
+        else
+        {
+            <div class="pulse">
+                @foreach (var day in Model.Pulse)
+                {
+                    var isToday = day.Date == DateTime.Today;
+                    var colHeight = Math.Max(2d, Math.Round((double)(day.Total / pulseMax) * 100, 1));
+                    <div class="pcol @(isToday ? "today" : "")">
+                        <div class="pval">@(day.Total > 0 ? Short(day.Total) : "-")</div>
+                        <div class="pstack" style="height:@colHeight.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%">
+                            @foreach (var series in Model.PulseSeries)
+                            {
+                                var amount = day.ByType.TryGetValue(series.Code, out var value) ? value : 0m;
+                                if (amount <= 0) { continue; }
+                                var share = day.Total <= 0 ? 0d : (double)(amount / day.Total) * 100;
+                                <div class="pseg" style="height:@share.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%;background:@series.Color" title="@series.Label @Money(amount)"></div>
+                            }
+                        </div>
+                        <div class="plabel">@day.Label</div>
+                    </div>
+                }
+            </div>
+            <div class="fxlegend" style="margin-top:10px">
+                @foreach (var series in Model.PulseSeries)
+                {
+                    <div class="lg"><span class="dot" style="background:@series.Color"></span><span class="nm2">@series.Label</span><b>@Money(series.Total)</b></div>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Bonus split &middot; @Model.RangeLabel</span>
+            <span class="fxsub">@Model.BonusLines lines &middot; members @Model.BonusOwnerPercent.ToString("0.#")% &middot; crew @Model.BonusCrewPercent.ToString("0.#")% &middot; sacco @Model.BonusSaccoPercent.ToString("0.#")%</span>
+        </div>
+        <div class="fxkpi">
+            <div><span>Bonus collected</span><b>@Money(Model.BonusTotal)</b></div>
+            <div><span>To members</span><b style="color:#4C9AFF">@Money(Model.BonusOwnerShare)</b></div>
+            <div><span>To crew</span><b style="color:#FF5C6C">@Money(Model.BonusCrewShare)</b></div>
+            <div><span>To sacco</span><b style="color:#22B8D9">@Money(Model.BonusSaccoShare)</b></div>
+        </div>
+        @{
+            var splitTotal = Model.BonusTotal <= 0 ? 1m : Model.BonusTotal;
+            var ownerPct = (double)(Model.BonusOwnerShare / splitTotal) * 100;
+            var crewPct = (double)(Model.BonusCrewShare / splitTotal) * 100;
+            var saccoPct = (double)(Model.BonusSaccoShare / splitTotal) * 100;
+        }
+        <div class="splitbar">
+            <i style="flex:0 0 @ownerPct.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)%;background:#4C9AFF" title="Members @Money(Model.BonusOwnerShare)"></i>
+            <i style="flex:0 0 @crewPct.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)%;background:#FF5C6C" title="Crew @Money(Model.BonusCrewShare)"></i>
+            <i style="flex:0 0 @saccoPct.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)%;background:#22B8D9" title="Sacco @Money(Model.BonusSaccoShare)"></i>
+        </div>
+        <div class="fxlegend">
+            <div class="lg"><span class="dot" style="background:#4C9AFF"></span><span class="nm2">Members @Model.BonusOwnerPercent.ToString("0.#")%</span><b>@Money(Model.BonusOwnerShare)</b></div>
+            <div class="lg"><span class="dot" style="background:#FF5C6C"></span><span class="nm2" title="driver @Model.BonusDriverPercent.ToString("0.#")% + conductor @Model.BonusConductorPercent.ToString("0.#")%">Crew @Model.BonusCrewPercent.ToString("0.#")%</span><b>@Money(Model.BonusCrewShare)</b></div>
+            <div class="lg"><span class="dot" style="background:#22B8D9"></span><span class="nm2">Sacco @Model.BonusSaccoPercent.ToString("0.#")%</span><b>@Money(Model.BonusSaccoShare)</b></div>
+        </div>
+        <div class="fxnote">Unallocated crew bonus still to be allocated: <span class="alert">@Money(Model.UnallocatedCrewBonus)</span></div>
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Fleet &amp; operating costs</span>
+            <span class="fxsub">@Model.RangeLabel</span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>Active vehicles</span><b>@Num(Model.ActiveVehicles)</b><i>@Num(Model.Vehicles.Count) operating</i></div>
+            <div class="trick"><span>Members</span><b>@Num(Model.MembersOnBoard)</b><i>on the register</i></div>
+            <div class="trick"><span>Trip headers</span><b>@Num(Model.TripHeaders)</b><i>@Num(Model.OperatingDays) days</i></div>
+            <div class="trick"><span>Crew recorded</span><b>@Model.CrewCoverage.ToString("0.#")%</b><i>@Num(Model.CrewFilledHeaders) / @Num(Model.TripHeaders) headers</i></div>
+            <div class="trick"><span>Expenses</span><b>@Short(Model.ExpensesTotal)</b><i>vehicle expenses</i></div>
+            <div class="trick"><span>Net after costs</span><b class="@(Model.NetAfterCosts >= 0 ? "pos" : "neg")">@Short(Model.NetAfterCosts)</b><i>collected − expenses</i></div>
+        </div>
+        @if (Model.CrewFilledHeaders == 0 && Model.TripHeaders > 0)
+        {
+            <div class="fxnote">Crew is blank on every header in this period — the driver/conductor 40 % of the bonus keeps landing in G/L 4020 (Unallocated).</div>
+        }
+    </div>
+</main>
+
+<script>
+    (function () {
+        var error = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ErrorMessage ?? string.Empty));
+        if (error) {
+            var box = document.getElementById('error');
+            box.textContent = 'Could not load EmbaShuttle data: ' + error;
+            box.style.display = 'block';
+        }
+    })();
+
+    (function () {
+        var input = document.getElementById('vehInput');
+        var panel = document.getElementById('vehSuggest');
+        if (!input || !panel) { return; }
+
+        var plates = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.KnownVehicles));
+        var SEP = /[,;|\s]+/;
+        var options = [];
+        var active = -1;
+
+        function upper(value) { return (value || '').toUpperCase(); }
+
+        function context() {
+            var value = input.value;
+            var caret = input.selectionStart == null ? value.length : input.selectionStart;
+            var start = 0;
+            for (var i = caret - 1; i >= 0; i--) {
+                if (SEP.test(value.charAt(i))) { start = i + 1; break; }
+            }
+            var tail = value.slice(caret).search(SEP);
+            var end = tail < 0 ? value.length : caret + tail;
+            return { value: value, start: start, end: end, token: value.slice(start, end).trim() };
+        }
+
+        function alreadyPicked(ctx) {
+            var rest = ctx.value.slice(0, ctx.start) + ',' + ctx.value.slice(ctx.end);
+            return rest.split(SEP).map(upper).filter(Boolean);
+        }
+
+        function close() {
+            panel.hidden = true;
+            panel.innerHTML = '';
+            options = [];
+            active = -1;
+            input.setAttribute('aria-expanded', 'false');
+        }
+
+        function highlight() {
+            var buttons = panel.querySelectorAll('button');
+            for (var i = 0; i < buttons.length; i++) {
+                buttons[i].classList.toggle('sel', i === active);
+            }
+            if (active >= 0 && buttons[active]) {
+                buttons[active].scrollIntoView({ block: 'nearest' });
+            }
+        }
+
+        function render() {
+            var ctx = context();
+            var token = upper(ctx.token);
+            var taken = alreadyPicked(ctx);
+            var pool = plates.filter(function (plate) { return taken.indexOf(upper(plate)) < 0; });
+            var list = token
+                ? pool.filter(function (plate) { return upper(plate).indexOf(token) >= 0; })
+                : pool;
+
+            list.sort(function (a, b) {
+                var ua = upper(a), ub = upper(b);
+                var pa = ua.indexOf(token) === 0 ? 0 : 1;
+                var pb = ub.indexOf(token) === 0 ? 0 : 1;
+                if (pa !== pb) { return pa - pb; }
+                return ua < ub ? -1 : ua > ub ? 1 : 0;
+            });
+            list = list.slice(0, 8);
+
+            if (!list.length && !token) { close(); return; }
+
+            options = list;
+            active = -1;
+            panel.innerHTML = '';
+
+            if (!list.length) {
+                var none = document.createElement('div');
+                none.className = 'none';
+                none.textContent = 'No vehicle matches “' + ctx.token + '”';
+                panel.appendChild(none);
+            } else {
+                list.forEach(function (plate, index) {
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.setAttribute('role', 'option');
+                    var name = document.createElement('span');
+                    name.textContent = plate;
+                    var hint = document.createElement('small');
+                    hint.textContent = index === 0 && ctx.token ? 'Enter' : '';
+                    button.appendChild(name);
+                    button.appendChild(hint);
+                    button.addEventListener('mousedown', function (event) { event.preventDefault(); });
+                    button.addEventListener('click', function () { choose(index); });
+                    panel.appendChild(button);
+                });
+            }
+
+            panel.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+        }
+
+        function choose(index) {
+            if (index < 0 || index >= options.length) { return; }
+            var plate = options[index];
+            var ctx = context();
+            var prefix = ctx.value.slice(0, ctx.start).replace(/[,;|\s]+$/, '');
+            var rest = ctx.value.slice(ctx.end).replace(/^[,;|\s]+/, '');
+            var next = (prefix ? prefix + ', ' : '') + plate + ', ';
+            if (rest) { next += rest; }
+
+            input.value = next;
+            input.focus();
+            input.setSelectionRange(next.length, next.length);
+            render();
+        }
+
+        input.addEventListener('input', render);
+        input.addEventListener('focus', render);
+        input.addEventListener('click', render);
+        if (input.form) {
+            input.form.addEventListener('submit', function () {
+                input.value = input.value.replace(/[,;|\s]+$/, '');
+            });
+        }
+        input.addEventListener('blur', function () {
+            window.setTimeout(function () { if (!panel.matches(':hover')) { close(); } }, 120);
+        });
+
+        input.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                if (panel.hidden) { render(); }
+                if (panel.hidden || !options.length) { return; }
+                event.preventDefault();
+                active = event.key === 'ArrowDown'
+                    ? (active + 1) % options.length
+                    : (active - 1 + options.length) % options.length;
+                highlight();
+            } else if (event.key === 'Enter') {
+                if (!panel.hidden && options.length) {
+                    var ctx = context();
+                    var pick = active;
+                    if (pick < 0 && ctx.token && upper(options[0]) !== upper(ctx.token)) { pick = 0; }
+                    if (pick >= 0) {
+                        event.preventDefault();
+                        choose(pick);
+                    } else {
+                        close();
+                    }
+                }
+            } else if (event.key === 'Escape' || event.key === 'Tab') {
+                close();
+            }
+        });
+
+        document.addEventListener('mousedown', function (event) {
+            if (!panel.hidden && event.target !== input && !panel.contains(event.target)) { close(); }
+        });
+    })();
+</script>
+</body>
+</html>

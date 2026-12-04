@@ -90,6 +90,37 @@ public static class LoadingTripsBuilder
         model.Hours = BuildHours(stays);
         model.LoadingPointRows = BuildLoadingPoints(stays);
         model.ProblemVehicles = BuildVehicles(stays);
+
+        // Per-vehicle completed loads, for the tracker-vs-waybill comparison the
+        // service layers on top once it has the waybill trips.
+        model.LoadsByVehicle = visits
+            .GroupBy(visit => visit.Vehicle, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group.Count(visit => visit.Load is not null),
+                StringComparer.OrdinalIgnoreCase);
+
+        // Same loads, but with the times kept, so the tracker side can be read next to the
+        // waybill trips in the comparison drill-down.
+        model.LoadsByVehicleDetail = visits
+            .Where(visit => visit.Load is not null && !string.IsNullOrWhiteSpace(visit.Vehicle))
+            .GroupBy(visit => visit.Vehicle, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group
+                    .OrderBy(visit => visit.Load!.EnterUtc)
+                    .Select(visit => new LoadingLoadRow
+                    {
+                        LoadingPoint = visit.Fence,
+                        Arrived = ToLocal(visit.FirstEnterUtc),
+                        LoadedAt = ToLocal(visit.Load!.EnterUtc),
+                        Departed = ToLocal(visit.Load!.ExitUtc),
+                        MinutesInBay = Math.Round(visit.Load!.Minutes, 1),
+                        WaitMinutes = Math.Round(Math.Max(0, (visit.Load!.EnterUtc - visit.FirstEnterUtc).TotalMinutes), 0)
+                    })
+                    .ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
         model.LoadingPoints = model.LoadingPointRows.Count;
 
         var busiest = model.Hours.Where(hour => hour.Trips + hour.WentRound + hour.Waited >= 10).ToList();

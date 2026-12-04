@@ -1,0 +1,422 @@
+@using Matatu_Dashboard.Services
+@model Matatu_Dashboard.Services.TripTargetReport
+@{
+    Layout = null;
+    var selectedRange = (ViewData["SelectedRange"] as string) ?? "today";
+    var todayStr = DateTime.Today.ToString("yyyy-MM-dd");
+    var yesterdayStr = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
+    var initialDate = DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
+        System.Globalization.DateTimeStyles.None, out var parsedDate)
+        ? parsedDate.ToString("yyyy-MM-dd")
+        : todayStr;
+    var printMode = (ViewData["PrintMode"] as bool?) ?? false;
+    var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
+    var basePath = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets" : $"{pathBase}/triptargets";
+    var exportBase = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets-export" : $"{pathBase}/triptargets-export";
+    var printBase = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets-print" : $"{pathBase}/triptargets-print";
+    var rangeSuffix = string.IsNullOrWhiteSpace(selectedRange) ? string.Empty : $"/{selectedRange}";
+    var retrievedAt = (DateTime?)ViewData["RetrievedAt"] ?? DateTime.Now;
+
+    string Money(decimal value) => value.ToString("N0");
+    string Signed(decimal value) => (value > 0 ? "+" : string.Empty) + value.ToString("N0");
+    string VarianceCss(decimal value) => value < 0 ? "bad" : (value > 0 ? "good" : "muted");
+    var index = 0;
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"]</title>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            color-scheme: light;
+            --bg: #f3f7f4;
+            --panel: #ffffff;
+            --surface: #f1f5f2;
+            --border: rgba(0, 107, 63, .14);
+            --text: #132238;
+            --muted: #5f6c7b;
+            --faint: #8494a6;
+            --primary: #006b3f;
+            --primary-ink: #00512f;
+            --primary-soft: #e6f2ec;
+            --teal: #0d7a3f;
+            --blue: #006b3f;
+            --bad: #b42318;
+            --good: #0d7a3f;
+            --radius: 14px;
+            --shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 18px 40px -34px rgba(0, 107, 63, .55);
+            --font-body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+            --font-head: 'Space Grotesk', 'DM Sans', sans-serif;
+            --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: var(--font-body);
+            color: var(--text);
+            padding: 18px;
+            -webkit-font-smoothing: antialiased;
+            background-color: var(--bg);
+            background-image:
+                radial-gradient(900px 420px at 10% -12%, rgba(0, 107, 63, .07), transparent 62%),
+                radial-gradient(760px 400px at 94% -4%, rgba(248, 148, 34, .06), transparent 60%),
+                linear-gradient(rgba(0, 107, 63, .035) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 107, 63, .035) 1px, transparent 1px);
+            background-size: auto, auto, 44px 44px, 44px 44px;
+            background-attachment: fixed;
+        }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+        .header h1 { font-family: var(--font-head); font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+        .tabs { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: 0 1px 2px rgba(19, 34, 56, .05); }
+        .tabs a { padding: 6px 14px; border-radius: 7px; text-decoration: none; font-size: 13px; font-weight: 500; color: var(--muted); background: transparent; }
+        .tabs a:hover { background: var(--surface); color: var(--text); }
+        .tabs a.active { background: var(--primary-soft); color: var(--primary-ink); font-weight: 600; }
+        .tabs a.export { background: var(--primary); color: #04120c; font-weight: 700; }
+        .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .metric-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 14px; box-shadow: var(--shadow); text-align: center; }
+        .metric-card .label { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+        .metric-card .value { font-family: var(--font-mono); font-size: 21px; font-weight: 700; color: var(--primary-ink); margin-top: 6px; font-variant-numeric: tabular-nums; }
+        .metric-card .value.red { color: var(--bad); }
+        .metric-card .value.blue { color: var(--blue); }
+        h2.section { font-family: var(--font-head); font-size: 15px; font-weight: 700; margin: 20px 0 9px; letter-spacing: -.01em; }
+        .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
+        th { background: var(--surface); color: var(--muted); padding: 10px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--border); }
+        td { padding: 9px 10px; font-size: 13px; border-bottom: 1px solid var(--border); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        tr:last-child td { border-bottom: none; }
+        td.num, th.num { text-align: right; }
+        td.bad, .bad { color: var(--bad); font-weight: 700; }
+        td.good, .good { color: var(--good); font-weight: 600; }
+        .muted, td.muted { color: var(--muted); font-weight: 500; }
+        tfoot td { background: var(--surface); font-weight: 700; }
+        .vehicle-row { cursor: pointer; }
+        .vehicle-row:hover td { background: rgba(0, 107, 63, .045); }
+        .vehicle-row .chev { display: inline-block; font-size: 11px; color: var(--primary-ink); }
+        .hint { font-size: 11.5px; color: var(--faint); font-weight: 500; margin-left: 8px; }
+        .footer { margin-top: 14px; font-size: 11px; color: var(--faint); text-align: center; }
+        input[type="date"], input[type="text"] { padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; font-family: inherit; font-size: 13.5px; color: var(--text); background: var(--panel); }
+        input[type="text"]:focus, input[type="date"]:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+        /* Drill-down pop-up */
+        .modal { position: fixed; inset: 0; z-index: 40; display: none; }
+        .modal.open { display: block; }
+        .modal-backdrop { position: absolute; inset: 0; background: rgba(19, 34, 56, .45); backdrop-filter: blur(1px); }
+        .modal-panel {
+            position: relative; margin: 6vh auto 0; width: min(1180px, 94vw); max-height: 84vh;
+            display: flex; flex-direction: column; background: var(--panel);
+            border: 1px solid var(--border); border-radius: var(--radius);
+            box-shadow: 0 30px 70px -30px rgba(19, 34, 56, .5); overflow: hidden;
+        }
+        .modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); background: var(--surface); }
+        .modal-head h3 { font-family: var(--font-head); font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+        .modal-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+        .modal-close { border: none; background: transparent; font-size: 26px; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 4px; }
+        .modal-close:hover { color: var(--bad); }
+        .modal-body { padding: 16px 18px 20px; overflow: auto; }
+        .modal-body table { box-shadow: none; }
+        .modal-empty { color: var(--faint); font-size: 13px; padding: 10px 0; }
+        .trip-source { display: none; }
+
+        @@media (max-width: 640px) {
+            body { padding: 12px; }
+            .header { flex-direction: column; align-items: flex-start; }
+            .metrics { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+            .metric-card .value { font-size: 18px; }
+            .modal-panel { margin-top: 3vh; max-height: 92vh; width: 96vw; }
+        }
+        @@media print {
+            body { background: #fff; padding: 0; }
+            .tabs, .controls, .footer, .hint, .modal { display: none !important; }
+            .vehicle-row .chev { visibility: hidden; }
+            .metric-card, table { box-shadow: none; }
+            .metric-card { border: 1px solid #ddd; }
+            .table-wrap { overflow: visible; }
+            th { background: #eef2f6 !important; color: #334155 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            tr { break-inside: avoid; }
+            @@page { size: A4 landscape; margin: 10mm; }
+        }
+    </style>
+</head>
+<body>
+    @await Html.PartialAsync("_DashboardNav")
+    <div class="header">
+        <h1>@ViewData["Title"]</h1>
+        @if (!printMode)
+        {
+            <div class="tabs">
+                <a href="@basePath/today" class="@(selectedRange == "today" || selectedRange == todayStr ? "active" : "")">Today</a>
+                <a href="@basePath/yesterday" class="@(selectedRange == "yesterday" || selectedRange == yesterdayStr ? "active" : "")">Yesterday</a>
+                <a href="@basePath/week" class="@(selectedRange == "week" ? "active" : "")">Week</a>
+                <a href="@basePath/month" class="@(selectedRange == "month" ? "active" : "")">Month</a>
+                <a href="@(exportBase)@rangeSuffix" class="export" title="Download the targets and trips as a spreadsheet">Excel</a>
+                <a href="@(printBase)@rangeSuffix" class="export" target="_blank" rel="noopener"
+                   title="Opens a print view - save it as PDF from the print dialog">PDF</a>
+            </div>
+        }
+    </div>
+
+    @if (!printMode)
+    {
+        <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+            <input type="date" id="dateFilter" value="@initialDate"
+                   onchange="if(this.value){window.location.href='@basePath/'+this.value;}" />
+            <input type="text" id="tripFilter" placeholder="Search vehicle, fleet, route or trip"
+                   style="flex:1;min-width:160px;"
+                   oninput="filterRows()" onkeyup="filterRows()" />
+        </div>
+        <script>
+            function filterRows() {
+                var q = (document.getElementById('tripFilter') || {}).value || '';
+                q = q.toUpperCase();
+                ['vehicleTable', 'tripTable'].forEach(function (id) {
+                    var table = document.getElementById(id);
+                    if (!table || !table.tBodies.length) return;
+                    var rows = table.tBodies[0].rows;
+                    for (var r = 0; r < rows.length; r++) {
+                        rows[r].style.display =
+                            (!q || rows[r].textContent.toUpperCase().indexOf(q) >= 0) ? '' : 'none';
+                    }
+                });
+            }
+
+            // A vehicle row opens its trips in a pop-up.
+            function openTripModal(sourceId, title, subtitle) {
+                var source = document.getElementById(sourceId);
+                var body = document.getElementById('tripModalBody');
+                body.innerHTML = '';
+                if (source) {
+                    var table = source.querySelector('table');
+                    if (table) {
+                        body.appendChild(table.cloneNode(true));
+                    } else {
+                        body.innerHTML = '<div class="modal-empty">No trips recorded for this vehicle.</div>';
+                    }
+                }
+                document.getElementById('tripModalTitle').textContent = title;
+                document.getElementById('tripModalSub').textContent = subtitle;
+                document.getElementById('tripModal').classList.add('open');
+                document.body.style.overflow = 'hidden';
+            }
+
+            function closeTripModal() {
+                document.getElementById('tripModal').classList.remove('open');
+                document.getElementById('tripModalBody').innerHTML = '';
+                document.body.style.overflow = '';
+            }
+
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('tr.vehicle-row').forEach(function (row) {
+                    row.addEventListener('click', function () {
+                        openTripModal(
+                            row.getAttribute('data-source'),
+                            row.getAttribute('data-title') || 'Trips',
+                            row.getAttribute('data-sub') || '');
+                    });
+                });
+                document.getElementById('tripModalClose').addEventListener('click', closeTripModal);
+                document.getElementById('tripModalBackdrop').addEventListener('click', closeTripModal);
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') closeTripModal();
+                });
+            });
+        </script>
+    }
+
+    <div class="metrics">
+        @foreach (var tile in Model.Tiles)
+        {
+            <div class="metric-card">
+                <div class="label">@tile.Label</div>
+                <div class="value @tile.Css">@tile.Value</div>
+            </div>
+        }
+    </div>
+
+    <h2 class="section">By vehicle (@Model.Vehicles.Count)@(printMode ? "" : " — click a row for its trips")</h2>
+    <div class="table-wrap">
+        <table id="vehicleTable">
+            <thead>
+                <tr>
+                    <th></th><th>Date</th><th>Vehicle</th><th>Fleet</th><th>From</th><th>Capacity</th>
+                    <th class="num">Trips</th><th class="num">Pax</th>
+                    <th class="num">Trip Target</th><th class="num">Collected</th>
+                    <th class="num">vs Target</th>
+                    <th class="num">Route Target</th><th class="num">vs Route Target</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var vehicle in Model.Vehicles)
+                {
+                    var vsTarget = vehicle.Collected - vehicle.TripTarget;
+                    var vsRoute = vehicle.TripsWithRouteTarget == 0 ? 0 : vehicle.Collected - vehicle.RuleTarget;
+                    var vehicleTrips = Model.TripsFor(vehicle);
+                    var sourceId = $"trips-{index++}";
+                    <tr class="vehicle-row"
+                        data-source="@sourceId"
+                        data-title="@vehicle.Vehicle · @vehicle.Date"
+                        data-sub="Fleet @vehicle.Fleet · @(string.IsNullOrWhiteSpace(vehicle.Capacity) ? "capacity unknown" : vehicle.Capacity) · @vehicle.Trips trip(s)"
+                        title="Show @vehicleTrips.Count trip(s) for @vehicle.Vehicle">
+                        <td class="expander"><span class="chev">&#9656;</span></td>
+                        <td>@vehicle.Date</td>
+                        <td><b>@vehicle.Vehicle</b></td>
+                        <td>@vehicle.Fleet</td>
+                        <td>@(string.IsNullOrWhiteSpace(vehicle.Routes) ? "-" : vehicle.Routes)</td>
+                        <td>@(string.IsNullOrWhiteSpace(vehicle.Capacity) ? "-" : vehicle.Capacity)</td>
+                        <td class="num">@vehicle.Trips</td>
+                        <td class="num">@vehicle.Passengers.ToString("N0")</td>
+                        <td class="num">@Money(vehicle.TripTarget)</td>
+                        <td class="num" style="font-weight:700;">@Money(vehicle.Collected)</td>
+                        <td class="num @VarianceCss(vsTarget)">@Signed(vsTarget)</td>
+                        <td class="num">@(vehicle.RuleTarget > 0 ? Money(vehicle.RuleTarget) : "-")</td>
+                        <td class="num @(vehicle.TripsWithRouteTarget == 0 ? "muted" : VarianceCss(vsRoute))">
+                            @(vehicle.TripsWithRouteTarget == 0 ? "-" : Signed(vsRoute))
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @* One hidden table per vehicle — the pop-up clones it, so the page needs no round trip. *@
+    @{ index = 0; }
+    @foreach (var vehicle in Model.Vehicles)
+    {
+        var vehicleTrips = Model.TripsFor(vehicle);
+        <div class="trip-source" id="trips-@index++">
+            @if (vehicleTrips.Count > 0)
+            {
+                <table>
+                    <thead>
+                        <tr>
+                            <th class="num">Entry</th><th class="num">Trip</th><th>From</th><th>Route</th>
+                            <th>Departure</th><th>Arrival</th><th class="num">Pax</th><th class="num">Fare</th>
+                            <th class="num">Trip Target</th><th class="num">Collected</th><th class="num">vs Target</th>
+                            <th class="num">Route Target</th><th class="num">vs Route Target</th>
+                            <th class="num">Stored</th><th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var trip in vehicleTrips)
+                        {
+                            var target = TripTargetReport.TripTarget(trip);
+                            var collected = TripTargetReport.Collected(trip);
+                            var ruleTarget = Model.RuleTarget(trip);
+                            var storedTarget = TripTargetReport.RouteTarget(trip);
+                            var status = WaybillReport.TripStatus(trip);
+                            var route = WaybillReport.Value(trip, "From", "-");
+                            var description = WaybillReport.Value(trip, "Description", string.Empty);
+                            <tr>
+                                <td class="num">@WaybillReport.Whole(trip, "Weign_Bridge_id")</td>
+                                <td class="num">@WaybillReport.Whole(trip, "Trip_No")</td>
+                                <td>@route</td>
+                                <td>@(string.IsNullOrWhiteSpace(description) || description.Equals(route, StringComparison.OrdinalIgnoreCase) ? "-" : description)</td>
+                                <td>@WaybillReport.Clock(WaybillReport.Value(trip, "From_Time"))</td>
+                                <td>@WaybillReport.Clock(WaybillReport.Value(trip, "To_Time"))</td>
+                                <td class="num">@WaybillReport.Whole(trip, "Pax_No")</td>
+                                <td class="num">@Money(WaybillReport.Number(trip, "Fare_Amount"))</td>
+                                <td class="num">@Money(target)</td>
+                                <td class="num" style="font-weight:700;">@Money(collected)</td>
+                                <td class="num @VarianceCss(collected - target)">@Signed(collected - target)</td>
+                                <td class="num">@(ruleTarget > 0 ? Money(ruleTarget) : "-")</td>
+                                <td class="num @(ruleTarget > 0 ? VarianceCss(collected - ruleTarget) : "muted")">
+                                    @(ruleTarget > 0 ? Signed(collected - ruleTarget) : "-")
+                                </td>
+                                <td class="num muted">@(storedTarget > 0 ? Money(storedTarget) : "-")</td>
+                                <td class="@(status == "Open" ? "bad" : "muted")">@status</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+
+    <div class="modal" id="tripModal" aria-hidden="true">
+        <div class="modal-backdrop" id="tripModalBackdrop"></div>
+        <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="tripModalTitle">
+            <div class="modal-head">
+                <div>
+                    <h3 id="tripModalTitle">Trips</h3>
+                    <div class="modal-sub" id="tripModalSub"></div>
+                </div>
+                <button type="button" class="modal-close" id="tripModalClose" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body" id="tripModalBody"></div>
+        </div>
+    </div>
+
+    <h2 class="section">Trips (@Model.Trips.Count)</h2>
+    <div class="table-wrap">
+        <table id="tripTable">
+            <thead>
+                <tr>
+                    <th>Date</th><th>Vehicle</th><th>Capacity</th><th class="num">Entry</th><th class="num">Trip</th>
+                    <th>From</th><th>Route</th><th>Departure</th><th>Arrival</th>
+                    <th class="num">Pax</th><th class="num">Fare</th>
+                    <th class="num">Trip Target</th><th class="num">Collected</th><th class="num">vs Target</th>
+                    <th class="num">Route Target</th><th class="num">vs Route Target</th>
+                    <th class="num">Stored</th><th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var trip in Model.Trips)
+                {
+                    var entry = WaybillReport.Whole(trip, "Weign_Bridge_id");
+                    var info = Model.Entries.TryGetValue(entry, out var found) ? found : null;
+                    var target = TripTargetReport.TripTarget(trip);
+                    var collected = TripTargetReport.Collected(trip);
+                    var ruleTarget = Model.RuleTarget(trip);
+                    var storedTarget = TripTargetReport.RouteTarget(trip);
+                    var capacity = Model.CapacityFor(trip);
+                    var status = WaybillReport.TripStatus(trip);
+                    var route = WaybillReport.Value(trip, "From", "-");
+                    var description = WaybillReport.Value(trip, "Description", string.Empty);
+                    <tr>
+                        <td>@(info?.Date ?? "-")</td>
+                        <td><b>@(info?.Vehicle ?? "-")</b></td>
+                        <td>@(string.IsNullOrWhiteSpace(capacity) ? "-" : capacity)</td>
+                        <td class="num">@entry</td>
+                        <td class="num">@WaybillReport.Whole(trip, "Trip_No")</td>
+                        <td>@route</td>
+                        <td>@(string.IsNullOrWhiteSpace(description) || description.Equals(route, StringComparison.OrdinalIgnoreCase) ? "-" : description)</td>
+                        <td>@WaybillReport.Clock(WaybillReport.Value(trip, "From_Time"))</td>
+                        <td>@WaybillReport.Clock(WaybillReport.Value(trip, "To_Time"))</td>
+                        <td class="num">@WaybillReport.Whole(trip, "Pax_No")</td>
+                        <td class="num">@Money(WaybillReport.Number(trip, "Fare_Amount"))</td>
+                        <td class="num">@Money(target)</td>
+                        <td class="num" style="font-weight:700;">@Money(collected)</td>
+                        <td class="num @VarianceCss(collected - target)">@Signed(collected - target)</td>
+                        <td class="num">@(ruleTarget > 0 ? Money(ruleTarget) : "-")</td>
+                        <td class="num @(ruleTarget > 0 ? VarianceCss(collected - ruleTarget) : "muted")">
+                            @(ruleTarget > 0 ? Signed(collected - ruleTarget) : "-")
+                        </td>
+                        <td class="num muted">@(storedTarget > 0 ? Money(storedTarget) : "-")</td>
+                        <td class="@(status == "Open" ? "bad" : "muted")">@status</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="9">Totals</td>
+                    <td class="num">@Model.Trips.Sum(t => WaybillReport.Whole(t, "Pax_No")).ToString("N0")</td>
+                    <td></td>
+                    <td class="num">@Money(Model.Trips.Sum(TripTargetReport.TripTarget))</td>
+                    <td class="num">@Money(Model.Trips.Sum(TripTargetReport.Collected))</td>
+                    <td class="num">@Signed(Model.Trips.Sum(TripTargetReport.Collected) - Model.Trips.Sum(TripTargetReport.TripTarget))</td>
+                    <td class="num">@Money(Model.Trips.Sum(Model.RuleTarget))</td>
+                    <td class="num">@Signed(Model.Trips.Where(t => Model.RuleTarget(t) > 0).Sum(TripTargetReport.Collected) - Model.Trips.Sum(Model.RuleTarget))</td>
+                    <td class="num muted">@Money(Model.Trips.Sum(TripTargetReport.RouteTarget))</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <div class="footer">
+        Retrieved @retrievedAt.ToString("dd MMM yyyy HH:mm") · Trip Target = passengers × fare · Collected = Amount Received (M-Pesa + cash when not recorded) · Route Target = BC Route Targets for the trip's route and the vehicle's capacity · Stored = the To n From Target written on the trip
+    </div>
+</body>
+</html>

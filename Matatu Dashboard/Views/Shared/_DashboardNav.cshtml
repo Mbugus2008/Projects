@@ -35,6 +35,7 @@
         ("fuelsummary", "Fuel Summary", Link("/fuelsummary")),
         ("dispatch", "Dispatch Summary", Link("/dispatchsummary")),
         ("tripbook", "Trip Book", Link("/tripbook")),
+        ("triptargets", "Trip Targets", Link("/triptargets")),
         ("waybill", "Waybill Summary", Link("/waybillsummary")),
         ("loading", "Loading", Link("/loading")),
         ("vehicles", "Vehicle Detail", Link("/loading/vehicles")),
@@ -50,6 +51,7 @@
         path.StartsWith("/fuel") ? "fuel" :
         path.StartsWith("/dispatchsummary") ? "dispatch" :
         path.StartsWith("/tripbook") ? "tripbook" :
+        path.StartsWith("/triptargets") ? "triptargets" :
         path.StartsWith("/waybillsummary") || path.StartsWith("/waybill") ? "waybill" :
         "dashboard";
     var period = range switch

@@ -58,6 +58,25 @@ public sealed class LoadingTripsViewModel
     public List<LoadingHourRow> Hours { get; set; } = [];
     public List<LoadingVehicleRow> ProblemVehicles { get; set; } = [];
     public List<LoadingPointRow> LoadingPointRows { get; set; } = [];
+
+    /// <summary>
+    /// Tracker loadings next to the trips recorded on the waybill, per vehicle —
+    /// a load the tracker saw but the day book does not have (or the other way
+    /// round) is the thing the desk chases.
+    /// </summary>
+    public List<LoadingComparisonRow> Comparison { get; set; } = [];
+
+    /// <summary>Completed loads per vehicle, as seen by the tracker.</summary>
+    public Dictionary<string, int> LoadsByVehicle { get; set; }
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The loads behind <see cref="LoadsByVehicle"/>, with the times they happened, so the
+    /// comparison drill-down can show the tracker's side next to the waybill trips.
+    /// </summary>
+    public Dictionary<string, List<LoadingLoadRow>> LoadsByVehicleDetail { get; set; }
+        = new(StringComparer.OrdinalIgnoreCase);
+
     public List<string> Takeaways { get; set; } = [];
 
     /// <summary>True when the range held more arrivals than could be read in one pass.</summary>
@@ -103,4 +122,85 @@ public sealed class LoadingPointRow
     public int Waited { get; set; }
 
     public double SuccessPct { get; set; }
+}
+
+/// <summary>One completed load, with the times the tracker recorded (local time).</summary>
+public sealed class LoadingLoadRow
+{
+    public string LoadingPoint { get; set; } = string.Empty;
+    public DateTime Arrived { get; set; }
+    public DateTime LoadedAt { get; set; }
+    public DateTime Departed { get; set; }
+    public double MinutesInBay { get; set; }
+    public double WaitMinutes { get; set; }
+}
+
+/// <summary>One vehicle: loadings the tracker counted vs trips on the waybill.</summary>
+public sealed class LoadingComparisonRow
+{
+    public string Vehicle { get; set; } = string.Empty;
+    public string Fleet { get; set; } = string.Empty;
+
+    /// <summary>Completed loads the tracker saw (a stay long enough to load).</summary>
+    public int Loadings { get; set; }
+
+    /// <summary>Trips recorded against the vehicle's waybill for the same range.</summary>
+    public int Trips { get; set; }
+
+    /// <summary>The trips behind <see cref="Trips"/>, for the drill-down.</summary>
+    public List<LoadingComparisonTrip> TripsDetail { get; set; } = [];
+
+    /// <summary>The tracker loads behind <see cref="Loadings"/>, with their times.</summary>
+    public List<LoadingComparisonLoad> LoadsDetail { get; set; } = [];
+
+    public int Difference => Loadings - Trips;
+
+    public string Note => Difference switch
+    {
+        > 0 => "Tracker saw more loads",
+        < 0 => "Trips missing on tracker",
+        _ => "Match"
+    };
+}
+
+/// <summary>One waybill trip, as the loading drill-down shows it.</summary>
+public sealed class LoadingComparisonTrip
+{
+    public int Entry { get; set; }
+    public int TripNo { get; set; }
+    public string From { get; set; } = string.Empty;
+    public string Description { get; set; } = string.Empty;
+    public string Departure { get; set; } = "-";
+    public string Arrival { get; set; } = "-";
+    public int Pax { get; set; }
+    public decimal Fare { get; set; }
+    public decimal Total { get; set; }
+    public decimal Received { get; set; }
+    public string Status { get; set; } = string.Empty;
+
+    /// <summary>Route number and description in one cell: "40 · Ngumo - Town".</summary>
+    public string RouteText => string.IsNullOrWhiteSpace(Description) || Description.Equals(From, StringComparison.OrdinalIgnoreCase)
+        ? From
+        : $"{From} · {Description}";
+
+    /// <summary>Minutes past midnight of the departure, so loads and trips can be read in time order.</summary>
+    public int SortKey { get; set; }
+}
+
+/// <summary>One tracker load, as the comparison drill-down shows it.</summary>
+public sealed class LoadingComparisonLoad
+{
+    public string LoadingPoint { get; set; } = string.Empty;
+
+    /// <summary>Whether the whole visit is shown when the pointer rests on the row.</summary>
+    public string Tip { get; set; } = string.Empty;
+
+    /// <summary>When the vehicle left the bay after loading.</summary>
+    public string Departed { get; set; } = "-";
+
+    /// <summary>Minutes spent in the bay on the load.</summary>
+    public string InBay { get; set; } = "-";
+
+    /// <summary>Minutes past midnight of <see cref="Departed"/>, used to interleave with the trips.</summary>
+    public int SortKey { get; set; }
 }

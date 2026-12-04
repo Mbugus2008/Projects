@@ -739,6 +739,21 @@
             Image
             </summary>
         </member>
+        <member name="M:S_Mobile.Controllers.SmsController.mobilesasadlr(S_Mobile.Models.sms.MobilesasaDlr)">
+            <summary>
+            Mobile Sasa delivery-report webhook (Settings -> Webhooks callback URL).
+            Matches BulkSm.Destination_Id (the messageId returned at send time) against
+            the report's 'reference'. When MobilesasaWebhookSecret is configured, the
+            X-MobileSasa-Secret header must match it.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Controllers.SmsController.mobilesasarefresh(System.String,System.Int32)">
+            <summary>
+            Refreshes delivery status for Mobilesasa platform sends (the salamu.co.ke
+            platform has no DLR webhooks; status is read from GET /api/v1/messages/{uuid}).
+            Polls the newest Status = 1 rows, optionally for one client.
+            </summary>
+        </member>
         <member name="T:S_Mobile.Mpesa_Transactions.Mpesa_Transactions_Service">
             <remarks/>
         </member>
@@ -4643,6 +4658,99 @@
         </member>
         <member name="P:S_Mobile.Models.MpesaPull.MpesaPullSettings.MaxAgeHours">
             <summary>How old a miss may be and still be recoverable via the Pull API.</summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.MobilesasaSendRequest">
+            <summary>
+            Request body for POST https://api.mobilesasa.com/v1/send/message
+            </summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.Mobilesasaresponse">
+            <summary>
+            Response envelope shared by every /v1 and /v2 Mobile Sasa endpoint.
+            </summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.MobilesasaDlr">
+            <summary>
+            Delivery report (DLR) webhook payload posted by Mobile Sasa.
+            </summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaDlr.status">
+            <summary>Harmonised outcome: Delivered, Failed, Rejected, Expired, Unreachable or Sent (interim).</summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaDlr.deliveryStatus">
+            <summary>The carrier's own wording, e.g. DeliveredToTerminal.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaDlr.reference">
+            <summary>The messageId returned at send time. Key reconciliation on this.</summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.MobilesasaPlatformSendRequest">
+            <summary>
+            Request body for POST /api/v1/messages on the salamu platform
+            (e.g. https://&lt;team&gt;-api.salamu.co.ke/api/v1).
+            </summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.MobilesasaPlatformResponse">
+            <summary>
+            Envelope used by every /api/v1 platform endpoint: {success, data} or {success, error}.
+            </summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaPlatformMessage.status">
+            <summary>queued, sent, delivered, failed or expired.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaPlatformMessage.queued">
+            <summary>Bulk-style send acknowledgement: messages accepted into the queue.</summary>
+        </member>
+        <member name="P:S_Mobile.Models.sms.MobilesasaPlatformMessage.rejected">
+            <summary>Bulk-style send acknowledgement: messages refused.</summary>
+        </member>
+        <member name="T:S_Mobile.Models.sms.MobilesasaPlatformListResponse">
+            <summary>
+            Envelope for the paginated history: {success, data:{data:[...], total, page, ...}}.
+            </summary>
+        </member>
+        <member name="T:S_Mobile.Models.Mobilesasa">
+            <summary>
+            Mobile Sasa SMS gateway. Supports two API flavors, chosen by the
+            MobilesasaApiBase setting:
+             - legacy:  POST https://api.mobilesasa.com/v1/send/message (default)
+             - platform (salamu.co.ke teams): POST {base}/api/v1/messages, status via
+               GET {base}/api/v1/messages/{uuid} (no DLR webhooks on that platform)
+            The token comes from the MobilesasaToken environment variable (recommended)
+            or Web.config &lt;appSettings&gt;; it is never hardcoded in source.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Models.Mobilesasa.SendJson(System.Net.Http.HttpMethod,System.String,System.String,System.String)">
+            <summary>
+            Plain HttpClient call (no RestSharp / System.Text.Json involvement, whose
+            assembly versions are ambiguous in this project because MpesaApi.dll ships
+            its own copies).
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Models.Mobilesasa.FindLatestMessageUuid(System.String,System.String)">
+            <summary>
+            Newest history entry for a phone whose body matches, used to recover the
+            message uuid after a queue-style send acknowledgement.
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Models.Mobilesasa.GetDeliveryStatus(System.String)">
+            <summary>
+            Reads the current delivery status (queued/sent/delivered/failed/expired)
+            of a platform send: GET {base}/messages/{uuid}. Returns null when the
+            legacy API is in use or the lookup fails.
+            </summary>
+        </member>
+        <member name="P:S_Mobile.Models.Mobilesasa.ApiBase">
+            <summary>
+            API base URL. MobilesasaApiBase may point at the legacy API
+            (https://api.mobilesasa.com) or a salamu platform team API
+            (https://&lt;team&gt;-api.salamu.co.ke/api/v1).
+            </summary>
+        </member>
+        <member name="M:S_Mobile.Models.Mobilesasa.Setting(System.String)">
+            <summary>
+            Reads a Mobile Sasa setting from the environment first, falling back to
+            Web.config &lt;appSettings&gt;. Throws when the value is missing.
+            </summary>
         </member>
         <member name="M:S_Mobile.Models.zetta.Setting(System.String)">
             <summary>

@@ -92,6 +92,7 @@ namespace S_Mobile.Models
     {
         Africastalking = 0,
         zettatel = 1,
-        Blanks = 3
+        Blanks = 3,
+        Mobilesasa = 4
     }
 }

@@ -156,9 +156,18 @@ namespace S_Mobile.Controllers
                                 smsclient = new zetta();
                                 break;
 
+                            case Sms_client.Mobilesasa:
+                                smsclient = new Mobilesasa();
+                                break;
+
                             case Sms_client.Blanks:
                                 smsclient = new Blank();
                                 break;
+
+                            default:
+                                results.Code = -1;
+                                results.Desc = "SMS provider not configured";
+                                return results;
                         }
 
                         var r = smsclient.sendsms(ref sms);
@@ -191,6 +200,11 @@ namespace S_Mobile.Controllers
             {
                 Client cc = repository.getclient(sms.Client); // c.FirstOrDefault(o=> o.Client_Code == sms.Client);
 
+                if (cc == null)
+                {
+                    return new Logging.Results<BulkSm>() { Code = -1, Desc = "Client not Found" };
+                }
+
                 var smsexist = repository.smsexist(sms);
                 if (smsexist == null)
                 {
@@ -208,6 +222,17 @@ namespace S_Mobile.Controllers
                     case Sms_client.zettatel:
                         smsclient = new zetta();
                         break;
+
+                    case Sms_client.Mobilesasa:
+                        smsclient = new Mobilesasa();
+                        break;
+
+                    case Sms_client.Blanks:
+                        smsclient = new Blank();
+                        break;
+
+                    default:
+                        return new Logging.Results<BulkSm>() { Code = -1, Desc = "SMS provider not configured" };
                 }
 
                 smsclient.sendsms(ref sms);
@@ -253,6 +278,143 @@ namespace S_Mobile.Controllers
                 Log.Error("Sms status", ex);
                 return new Results<SmsStatus>() { Code = -1, Desc = ex.Message };
             }
+        }
+
+        /// <summary>
+        /// Mobile Sasa delivery-report webhook (Settings -> Webhooks callback URL).
+        /// Matches BulkSm.Destination_Id (the messageId returned at send time) against
+        /// the report's 'reference'. When MobilesasaWebhookSecret is configured, the
+        /// X-MobileSasa-Secret header must match it.
+        /// </summary>
+        [HttpPost]
+        [Route("api/mobilesasadlr")]
+        public HttpResponseMessage mobilesasadlr(MobilesasaDlr dlr)
+        {
+            try
+            {
+                string secret = Mobilesasa.OptionalSetting("MobilesasaWebhookSecret");
+                if (!string.IsNullOrWhiteSpace(secret))
+                {
+                    string provided = Request.Headers.Contains("X-MobileSasa-Secret")
+                        ? Request.Headers.GetValues("X-MobileSasa-Secret").FirstOrDefault()
+                        : null;
+
+                    if (provided != secret)
+                    {
+                        Log.Warning("Mobilesasa DLR rejected: missing or invalid X-MobileSasa-Secret");
+                        return new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized);
+                    }
+                }
+
+                if (dlr == null || string.IsNullOrWhiteSpace(dlr.reference))
+                {
+                    return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+                }
+
+                MobileEntities context = new MobileEntities(ConnectionString());
+                repository = new Localdb(context);
+
+                var smss = repository.where<BulkSm>(d => d.Destination_Id == dlr.reference).FirstOrDefault();
+                if (smss != null)
+                {
+                    if (string.Equals(dlr.status, "Delivered", StringComparison.OrdinalIgnoreCase))
+                    {
+                        smss.Status = 2;
+                    }
+                    else if (string.Equals(dlr.status, "Sent", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Interim report: accepted by the carrier, final report follows.
+                        smss.Status = 1;
+                    }
+                    else
+                    {
+                        // Final failure: Failed, Rejected, Expired or Unreachable.
+                        smss.Status = 3;
+                        smss.Comments = string.IsNullOrWhiteSpace(dlr.deliveryStatus)
+                            ? dlr.status
+                            : dlr.deliveryStatus;
+                    }
+
+                    repository.SaveChanges();
+                }
+
+                // Always answer 200 quickly; Mobile Sasa retries on 5xx/timeouts.
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Mobilesasa DLR", ex);
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            }
+        }
+
+        /// <summary>
+        /// Refreshes delivery status for Mobilesasa platform sends (the salamu.co.ke
+        /// platform has no DLR webhooks; status is read from GET /api/v1/messages/{uuid}).
+        /// Polls the newest Status = 1 rows, optionally for one client.
+        /// </summary>
+        [HttpPost]
+        [Route("api/mobilesasarefresh")]
+        public Logging.Results<int> mobilesasarefresh(string client = null, int max = 100)
+        {
+            Logging.Results<int> results = new Logging.Results<int>();
+            try
+            {
+                MobileEntities context = new MobileEntities(ConnectionString());
+                repository = new Localdb(context);
+
+                var pending = repository.where<BulkSm>(d =>
+                        d.Status == 1 && d.Destination_Id != null && d.Destination_Id != "" &&
+                        (client == null || d.Client == client))
+                    .OrderByDescending(d => d.Id)
+                    .Take(max <= 0 ? 100 : max)
+                    .ToList();
+
+                int updated = 0;
+                foreach (var sms in pending)
+                {
+                    string status = Mobilesasa.GetDeliveryStatus(sms.Destination_Id);
+                    if (string.IsNullOrWhiteSpace(status))
+                    {
+                        continue;
+                    }
+
+                    switch (status.ToLowerInvariant())
+                    {
+                        case "delivered":
+                            sms.Status = 2;
+                            break;
+                        case "failed":
+                        case "expired":
+                            sms.Status = 3;
+                            sms.Comments = status;
+                            break;
+                        default:
+                            // queued / sent: no change
+                            break;
+                    }
+
+                    sms.Trace = status;
+                    updated++;
+                }
+
+                if (updated > 0)
+                {
+                    repository.SaveChanges();
+                }
+
+                results.Code = 0;
+                results.Desc = string.Format("Checked {0}, updated {1}", pending.Count, updated);
+                results.Contents = updated;
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Mobilesasa refresh", ex);
+                results.Code = -1;
+                results.Desc = ex.Message;
+            }
+
+            return results;
         }
 
         public static IEnumerable<string> choppedtext(string str, int chunkSize)

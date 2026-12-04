@@ -115,6 +115,17 @@ public class HomeController : Controller
         return View(await _dashboardService.GetLoadingTripsAsync(range, cancellationToken));
     }
 
+    /// <summary>Excel export of the loading screen: loadings vs trips, the trips, hours, vehicles and points.</summary>
+    [HttpGet("/loading-export/{range?}")]
+    public async Task<IActionResult> LoadingExcel(string? range, CancellationToken cancellationToken)
+    {
+        var model = await _dashboardService.GetLoadingTripsAsync(range, cancellationToken);
+        var bytes = LoadingExcelWriter.Build(model);
+        var name = $"loading-{model.Range}-{DateTime.Now:yyyyMMdd-HHmm}.xlsx";
+
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name);
+    }
+
     /// <summary>
     /// Vehicle-by-vehicle detail behind the loading screen: every arrival at a loading point with
     /// its timings, so a supervisor can follow one unit's day rather than read aggregate numbers.
@@ -186,6 +197,67 @@ public class HomeController : Controller
     private void ApplyWaybillViewData(string selectedRange)
     {
         ViewData["Title"] = "Waybill Summary";
+        ViewData["RetrievedAt"] = DateTime.Now;
+        ViewData["SelectedRange"] = selectedRange;
+    }
+
+    /// <summary>
+    /// Trip targets: for every trip in range, the trip's own target
+    /// (passengers × fare), the money collected and Business Central's Route
+    /// Target, with the difference — plus a per-vehicle roll-up.
+    /// </summary>
+    [HttpGet("/triptargets/{range?}")]
+    public async Task<IActionResult> TripTargets(string? range, CancellationToken cancellationToken)
+    {
+        var report = await BuildTripTargetReportAsync(range, cancellationToken);
+        ApplyTripTargetViewData(report.Range);
+        return View(report);
+    }
+
+    [HttpGet("/triptargets-export/{range?}")]
+    public async Task<IActionResult> TripTargetsExcel(string? range, CancellationToken cancellationToken)
+    {
+        var report = await BuildTripTargetReportAsync(range, cancellationToken);
+        var bytes = TripTargetExcelWriter.Build(report);
+        var name = $"trip-targets-{report.Range}-{report.RetrievedAt:yyyyMMdd-HHmm}.xlsx";
+
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", name);
+    }
+
+    [HttpGet("/triptargets-print/{range?}")]
+    public async Task<IActionResult> TripTargetsPrint(string? range, CancellationToken cancellationToken)
+    {
+        var report = await BuildTripTargetReportAsync(range, cancellationToken);
+        ApplyTripTargetViewData(report.Range);
+        ViewData["PrintMode"] = true;
+        return View("TripTargets", report);
+    }
+
+    private async Task<TripTargetReport> BuildTripTargetReportAsync(
+        string? range,
+        CancellationToken cancellationToken)
+    {
+        // Trips carry no date of their own, so they come back unfiltered and are
+        // matched to the in-range waybills by entry number (see the builder).
+        // Route Targets and vehicle capacities give the capacity-specific target.
+        var waybillsTask = _dashboardService.GetSourceSectionAsync("Waybill", range, cancellationToken, fullRows: true);
+        var tripsTask = _dashboardService.GetSourceSectionAsync("Waybill Trip", range, cancellationToken, fullRows: true);
+        var rulesTask = _dashboardService.GetSourceSectionAsync("Route Target", range, cancellationToken, fullRows: true);
+        var capacitiesTask = _dashboardService.GetVehicleCapacitiesAsync(cancellationToken);
+        await Task.WhenAll(waybillsTask, tripsTask, rulesTask, capacitiesTask);
+
+        return TripTargetReportBuilder.Build(
+            await waybillsTask,
+            await tripsTask,
+            await rulesTask,
+            await capacitiesTask,
+            NormalizeRange(range),
+            DateTime.Now);
+    }
+
+    private void ApplyTripTargetViewData(string selectedRange)
+    {
+        ViewData["Title"] = "Trip Targets";
         ViewData["RetrievedAt"] = DateTime.Now;
         ViewData["SelectedRange"] = selectedRange;
     }

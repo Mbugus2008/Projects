@@ -15,6 +15,10 @@ builder.Services.AddScoped<BusinessCentralDashboardService>();
 builder.Services.Configure<KmosOptions>(builder.Configuration.GetSection("Kmos"));
 builder.Services.AddScoped<KmosDashboardService>();
 
+// EmbaShuttle (Embakasi Shuttle) is a third NAV instance on main.trimline.co.ke (ODataV4 on 1158).
+builder.Services.Configure<EmbakasiOptions>(builder.Configuration.GetSection("Embakasi"));
+builder.Services.AddScoped<EmbakasiDashboardService>();
+
 builder.Services.AddHostedService<ShareDashboardWarmService>();
 
 var app = builder.Build();
@@ -42,21 +46,32 @@ if (!app.Environment.IsDevelopment())
 var httpPortMap = builder.Configuration.GetSection("HttpRedirection:PortMap")
     .Get<Dictionary<string, int>>() ?? new Dictionary<string, int>();
 
-app.Use(async (context, next) =>
+// Ports listed here are served over plain HTTP (e.g. the Embakasi dashboard on main:4017,
+// which sits next to the other plain-HTTP sites on that server).
+var skipHttpsPorts = builder.Configuration.GetSection("HttpRedirection:SkipPorts").Get<int[]>() ?? Array.Empty<int>();
+
+// Skipped in Development: the local preview runs plain HTTP on localhost, and the redirect
+// would bounce it to an https port nothing is listening on.
+if (!app.Environment.IsDevelopment())
 {
-    if (!context.Request.IsHttps && !context.Request.Path.StartsWithSegments("/.well-known"))
+    app.Use(async (context, next) =>
     {
-        var requestPort = context.Request.Host.Port ?? 80;
-        var httpsPort = httpPortMap.TryGetValue(requestPort.ToString(), out var mapped) ? mapped : 443;
-        var host = context.Request.Host.Host;
-        var authority = httpsPort == 443 ? host : $"{host}:{httpsPort}";
+        if (!context.Request.IsHttps
+            && !context.Request.Path.StartsWithSegments("/.well-known")
+            && !skipHttpsPorts.Contains(context.Request.Host.Port ?? 80))
+        {
+            var requestPort = context.Request.Host.Port ?? 80;
+            var httpsPort = httpPortMap.TryGetValue(requestPort.ToString(), out var mapped) ? mapped : 443;
+            var host = context.Request.Host.Host;
+            var authority = httpsPort == 443 ? host : $"{host}:{httpsPort}";
 
-        context.Response.Redirect($"https://{authority}{context.Request.Path}{context.Request.QueryString}", permanent: false);
-        return;
-    }
+            context.Response.Redirect($"https://{authority}{context.Request.Path}{context.Request.QueryString}", permanent: false);
+            return;
+        }
 
-    await next();
-});
+        await next();
+    });
+}
 
 app.UseRouting();
 
@@ -136,6 +151,11 @@ app.MapControllerRoute(
     name: "kmos",
     pattern: "kmos/{range?}",
     defaults: new { controller = "Kmos", action = "Index" });
+
+app.MapControllerRoute(
+    name: "embakasi",
+    pattern: "embakasi/{range?}",
+    defaults: new { controller = "Embakasi", action = "Index" });
 
 app.MapControllerRoute(
     name: "default",

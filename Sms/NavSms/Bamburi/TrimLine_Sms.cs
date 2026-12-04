@@ -12,7 +12,7 @@ namespace RunCodunit
 
         public Logging.Results<BulkSm> sendsms(ref BulkSm sms)
         {
-            var client = new RestClient("https://5.189.167.52:4001");
+            var client = new RestClient("https://trimline.co.ke:4001");
             ServicePointManager.ServerCertificateValidationCallback = (obj, certificate, chain, errors) => true;
             var request = new RestRequest("/api/sendsms", Method.Post);
             request.AddHeader("Content-Type", "application/json");

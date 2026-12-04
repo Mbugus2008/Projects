@@ -264,6 +264,13 @@ public sealed class BusinessCentralDashboardService
             };
         }
 
+        var scope = await GetLoadingVehicleScopeAsync(cancellationToken);
+        items = await FilterLoadingItemsAsync(items, scope);
+        if (scope is not null)
+        {
+            description = $"{description} · {scope.Description}";
+        }
+
         var detail = LoadingTripsBuilder.BuildVehicleTrips(items, selectedRange, DateTime.Now, description, vehicle, loadsOnly);
         detail.Truncated = items.Count >= MaxLoadingItems;
         await ApplyFleetNumbersAsync(detail, cancellationToken);
@@ -355,6 +362,67 @@ public sealed class BusinessCentralDashboardService
         }
     }
 
+    /// <summary>
+    /// Vehicle number to seating capacity ("51 Seater"), read once and cached.
+    /// Route Targets are keyed by capacity, so the trip report needs it to show
+    /// the target that actually applies to the vehicle.
+    /// </summary>
+    public async Task<Dictionary<string, string>> GetVehicleCapacitiesAsync(CancellationToken cancellationToken)
+    {
+        const string cacheKey = "vehicle-capacities";
+        if (_cache.TryGetValue<Dictionary<string, string>>(cacheKey, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var empty = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+        {
+            return empty;
+        }
+
+        try
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(_options.VehiclesUrl) ? DefaultVehiclesUrl : _options.VehiclesUrl;
+            var requestUrl = $"{baseUrl}?$select=Vehicle_Number,Vehicle_Type&$orderby=Vehicle_Number";
+
+            using var handler = new HttpClientHandler
+            {
+                PreAuthenticate = true,
+                UseDefaultCredentials = _options.UseDefaultCredentials
+            };
+
+            handler.Credentials = _options.UseDefaultCredentials
+                ? CredentialCache.DefaultNetworkCredentials
+                : CreateCredentialCache(requestUrl);
+
+            using var httpClient = new HttpClient(handler);
+            var items = await LoadAllItemsAsync(httpClient, requestUrl, cancellationToken, 5000);
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                var vehicle = GetStringValue(item, "Vehicle_Number");
+                // BC returns the option caption, sometimes padded (" 37 Seater").
+                var capacity = GetStringValue(item, "Vehicle_Type")?.Trim() ?? string.Empty;
+
+                if (!string.IsNullOrWhiteSpace(vehicle) && capacity.Length > 0)
+                {
+                    map[vehicle.Trim()] = capacity;
+                }
+            }
+
+            _logger.LogInformation("Loaded {Count} vehicle capacities.", map.Count);
+            _cache.Set(cacheKey, map, TimeSpan.FromSeconds(Math.Max(300, _options.ShareCacheSeconds)));
+            return map;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not load vehicle capacities; the trip report will not show them.");
+            return empty;
+        }
+    }
+
     private async Task<LoadingTripsViewModel> BuildLoadingTripsAsync(string selectedRange, CancellationToken cancellationToken)
     {
         var (_, description) = BuildLoadingRequest(selectedRange);
@@ -371,9 +439,286 @@ public sealed class BusinessCentralDashboardService
             };
         }
 
+        var scope = await GetLoadingVehicleScopeAsync(cancellationToken);
+        items = await FilterLoadingItemsAsync(items, scope);
+        if (scope is not null)
+        {
+            description = $"{description} · {scope.Description}";
+        }
+
         var summary = LoadingTripsBuilder.Build(items, selectedRange, DateTime.Now, description);
         summary.Truncated = items.Count >= MaxLoadingItems;
+        summary.Comparison = await BuildLoadingsComparisonAsync(
+            summary.LoadsByVehicle, summary.LoadsByVehicleDetail, selectedRange, scope, cancellationToken);
         return summary;
+    }
+
+    /// <summary>
+    /// Loadings the tracker counted beside the trips booked on the waybill, per
+    /// vehicle. A difference either way is what the desk chases: a load nobody
+    /// wrote down, or a written trip the tracker never saw.
+    /// </summary>
+    private async Task<List<LoadingComparisonRow>> BuildLoadingsComparisonAsync(
+        IReadOnlyDictionary<string, int> loadsByVehicle,
+        IReadOnlyDictionary<string, List<LoadingLoadRow>> loadsDetailByVehicle,
+        string selectedRange,
+        LoadingVehicleScope? scope,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<LoadingComparisonRow>();
+
+        try
+        {
+            var waybillsTask = GetSourceSectionAsync("Waybill", selectedRange, cancellationToken, fullRows: true);
+            var tripsTask = GetSourceSectionAsync("Waybill Trip", selectedRange, cancellationToken, fullRows: true);
+            await Task.WhenAll(waybillsTask, tripsTask);
+            var waybills = await waybillsTask;
+            var trips = await tripsTask;
+            var fleets = await GetVehicleFleetsAsync(cancellationToken);
+
+            // Plates are written differently in the two systems ("KBV 283R" in
+            // BC, "KBV283R" in the tracker), so both sides are matched on
+            // letters and digits only.
+            var vehicleByEntry = new Dictionary<int, string>();
+            foreach (var waybill in waybills.Rows)
+            {
+                var entry = WaybillReport.Whole(waybill, "Entry_No");
+                var vehicle = WaybillReport.Value(waybill, "Vehicle_No").Trim();
+                if (entry > 0 && vehicle.Length > 0) vehicleByEntry.TryAdd(entry, vehicle);
+            }
+
+            var tripsByPlate = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var tripDetailByPlate = new Dictionary<string, List<LoadingComparisonTrip>>(StringComparer.OrdinalIgnoreCase);
+            var displayPlate = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var trip in trips.Rows)
+            {
+                var entry = WaybillReport.Whole(trip, "Weign_Bridge_id");
+                if (!vehicleByEntry.TryGetValue(entry, out var vehicle)) continue;
+                var key = PlateKey(vehicle);
+
+                // Another company's vehicle: the loading screen is scoped, so its trips are too.
+                if (scope is not null && scope.Plates.Count > 0 && !scope.Plates.Contains(key)) continue;
+
+                tripsByPlate[key] = tripsByPlate.TryGetValue(key, out var count) ? count + 1 : 1;
+                displayPlate.TryAdd(key, vehicle);
+
+                if (!tripDetailByPlate.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    tripDetailByPlate[key] = list;
+                }
+                list.Add(new LoadingComparisonTrip
+                {
+                    Entry = entry,
+                    TripNo = WaybillReport.Whole(trip, "Trip_No"),
+                    From = WaybillReport.Value(trip, "From", "-"),
+                    Description = WaybillReport.Value(trip, "Description", string.Empty),
+                    Departure = WaybillReport.Clock(WaybillReport.Value(trip, "From_Time")),
+                    Arrival = WaybillReport.Clock(WaybillReport.Value(trip, "To_Time")),
+                    Pax = WaybillReport.Whole(trip, "Pax_No"),
+                    Fare = WaybillReport.Number(trip, "Fare_Amount"),
+                    Total = WaybillReport.Number(trip, "Total"),
+                    Received = TripTargetReport.Collected(trip),
+                    Status = WaybillReport.TripStatus(trip),
+                    SortKey = ClockMinutes(WaybillReport.Clock(WaybillReport.Value(trip, "From_Time")),
+                        WaybillReport.Clock(WaybillReport.Value(trip, "To_Time")))
+                });
+            }
+
+            var loadsByPlate = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in loadsByVehicle)
+            {
+                var key = PlateKey(pair.Key);
+                if (key.Length == 0) continue;
+                loadsByPlate[key] = loadsByPlate.TryGetValue(key, out var count) ? count + pair.Value : pair.Value;
+                displayPlate.TryAdd(key, pair.Key);
+            }
+
+            // The loads themselves, so the drill-down can show when the tracker saw them.
+            var loadsDetailByPlate = new Dictionary<string, List<LoadingComparisonLoad>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in loadsDetailByVehicle)
+            {
+                var key = PlateKey(pair.Key);
+                if (key.Length == 0) continue;
+                if (!loadsDetailByPlate.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    loadsDetailByPlate[key] = list;
+                }
+
+                list.AddRange(pair.Value.Select(load => new LoadingComparisonLoad
+                {
+                    LoadingPoint = load.LoadingPoint,
+                    Departed = load.Departed.ToString("HH:mm"),
+                    InBay = $"{load.MinutesInBay:0.#} min",
+                    SortKey = load.Departed.Hour * 60 + load.Departed.Minute,
+                    Tip = $"Arrived {load.Arrived:HH:mm} · loaded {load.LoadedAt:HH:mm} · left {load.Departed:HH:mm}"
+                          + (load.WaitMinutes > 0 ? $" · waited {load.WaitMinutes:0} min" : string.Empty)
+                }));
+            }
+
+            var fleetByPlate = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in fleets)
+            {
+                fleetByPlate.TryAdd(PlateKey(pair.Key), pair.Value);
+            }
+
+            var plates = loadsByPlate.Keys
+                .Union(tripsByPlate.Keys, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(p => int.TryParse(fleetByPlate.TryGetValue(p, out var fleetText) ? fleetText.Trim() : string.Empty, out var fleet) ? fleet : int.MaxValue)
+                .ThenBy(p => p, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var plate in plates)
+            {
+                rows.Add(new LoadingComparisonRow
+                {
+                    Vehicle = displayPlate.TryGetValue(plate, out var shown) ? shown : plate,
+                    Fleet = fleetByPlate.TryGetValue(plate, out var fleet) ? fleet : string.Empty,
+                    Loadings = loadsByPlate.TryGetValue(plate, out var loads) ? loads : 0,
+                    Trips = tripsByPlate.TryGetValue(plate, out var tripCount) ? tripCount : 0,
+                    TripsDetail = tripDetailByPlate.TryGetValue(plate, out var detail)
+                        ? detail.OrderBy(t => t.Entry).ThenBy(t => t.TripNo).ToList()
+                        : [],
+                    LoadsDetail = loadsDetailByPlate.TryGetValue(plate, out var loadDetail)
+                        ? loadDetail.OrderBy(load => load.SortKey).ToList()
+                        : []
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not compare tracker loadings with waybill trips.");
+        }
+
+        return rows;
+    }
+
+    /// <summary>Letters and digits only, upper-cased: "KBV 283R" and "KBV283R" match.</summary>
+    private static string PlateKey(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var buffer = new System.Text.StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            if (char.IsLetterOrDigit(c)) buffer.Append(char.ToUpperInvariant(c));
+        }
+        return buffer.ToString();
+    }
+
+    /// <summary>
+    /// The fleet the loading screens cover: every VehiclesBasics unit whose Code is the configured
+    /// company code. Null means no filter - the screens then show every device the tracker saw.
+    /// </summary>
+    private async Task<LoadingVehicleScope?> GetLoadingVehicleScopeAsync(CancellationToken cancellationToken)
+    {
+        var code = (_options.LoadingVehicleCode ?? string.Empty).Trim();
+        if (code.Length == 0)
+        {
+            return null;
+        }
+
+        var cacheKey = $"loading-vehicle-scope:{code}";
+        if (_cache.TryGetValue<LoadingVehicleScope>(cacheKey, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        if (string.IsNullOrWhiteSpace(_options.Username) || string.IsNullOrWhiteSpace(_options.Password))
+        {
+            return null;
+        }
+
+        try
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(_options.VehiclesUrl) ? DefaultVehiclesUrl : _options.VehiclesUrl;
+            var filter = Uri.EscapeDataString($"Code eq '{code.Replace("'", "''")}'");
+            var requestUrl = $"{baseUrl}?$select=Vehicle_Number,Code,Name&$filter={filter}";
+
+            using var handler = new HttpClientHandler
+            {
+                PreAuthenticate = true,
+                UseDefaultCredentials = _options.UseDefaultCredentials
+            };
+
+            handler.Credentials = _options.UseDefaultCredentials
+                ? CredentialCache.DefaultNetworkCredentials
+                : CreateCredentialCache(requestUrl);
+
+            using var httpClient = new HttpClient(handler);
+            var items = await LoadAllItemsAsync(httpClient, requestUrl, cancellationToken, 5000);
+
+            var plates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var label = string.Empty;
+            foreach (var item in items)
+            {
+                var vehicle = GetStringValue(item, "Vehicle_Number");
+                if (!string.IsNullOrWhiteSpace(vehicle))
+                {
+                    plates.Add(PlateKey(vehicle));
+                }
+
+                if (label.Length == 0)
+                {
+                    label = GetStringValue(item, "Name")?.Trim() ?? string.Empty;
+                }
+            }
+
+            var scope = new LoadingVehicleScope(plates, label, code);
+            _logger.LogInformation("Loading screens scoped to {Count} vehicles of code {Code}.", plates.Count, code);
+            _cache.Set(cacheKey, scope, TimeSpan.FromSeconds(Math.Max(300, _options.ShareCacheSeconds)));
+            return scope;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read the vehicles of code {Code}; the loading screens will show every vehicle.", code);
+            return null;
+        }
+    }
+
+    /// <summary>Drops tracker events for vehicles outside the loading screens' company.</summary>
+    private async Task<List<JsonElement>> FilterLoadingItemsAsync(List<JsonElement> items, LoadingVehicleScope? scope)
+    {
+        if (scope is null || scope.Plates.Count == 0)
+        {
+            return items;
+        }
+
+        var filtered = items
+            .Where(item => scope.Plates.Contains(PlateKey(GetStringValue(item, "Vehicle_No"))))
+            .ToList();
+
+        if (filtered.Count != items.Count)
+        {
+            _logger.LogInformation(
+                "Loading screens: kept {Kept} of {Total} tracker events ({Scope}).",
+                filtered.Count, items.Count, scope.Description);
+        }
+
+        return filtered;
+    }
+
+    /// <summary>The fleet the loading screens are scoped to, plus a label for the page subtitle.</summary>
+    private sealed record LoadingVehicleScope(HashSet<string> Plates, string Label, string Code)
+    {
+        public string Description => Label.Length > 0 ? $"{Label} vehicles only" : $"vehicles with code {Code} only";
+    }
+
+    /// <summary>
+    /// Minutes past midnight of a "HH:mm" clock, so tracker loads and waybill trips can be
+    /// interleaved. Falls back to the second clock, then to last place.
+    /// </summary>
+    private static int ClockMinutes(params string?[] clocks)
+    {
+        foreach (var clock in clocks)
+        {
+            if (string.IsNullOrWhiteSpace(clock) || clock == "-") continue;
+            if (TimeSpan.TryParse(clock, System.Globalization.CultureInfo.InvariantCulture, out var span))
+            {
+                return (int)Math.Round(span.TotalMinutes);
+            }
+        }
+
+        return int.MaxValue;
     }
 
     /// <summary>
@@ -2456,6 +2801,13 @@ public sealed class BusinessCentralDashboardOptions
     /// VehiclesBasics, used only to show the fleet number next to a plate on the loading screens.
     /// </summary>
     public string VehiclesUrl { get; set; } = "http://services.trimline.co.ke:9993/CityServices/ODataV4/Company('Mbranch')/VehiclesBasics";
+
+    /// <summary>
+    /// VehiclesBasics Code of the company the loading screens belong to. The tracker reports every
+    /// device it sees, so the depot screen is scoped to its own fleet (364 = City Hopper Limited).
+    /// Leave empty to show every vehicle the tracker saw.
+    /// </summary>
+    public string LoadingVehicleCode { get; set; } = "364";
 
     public List<BusinessCentralDashboardSourceOptions> Sources { get; set; } = [];
 }
