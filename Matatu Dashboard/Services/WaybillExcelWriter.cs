@@ -68,8 +68,8 @@ public static class WaybillExcelWriter
         string[] columns =
         [
             "Entry", "Vehicle", "Trip", "From", "Description", "Departure", "Arrival",
-            "Pax", "Fare", "Total", "Received", "M-Pesa", "Cash", "Status",
-            "Closed By", "Started By", "Comments"
+            "Pax", "Fare", "Total", "Received", "M-Pesa", "Cash", "Expected", "Shortage", "Short by",
+            "Status", "Closed By", "Started By", "Comments"
         ];
 
         var vehicleByEntry = report.Waybills.ToDictionary(
@@ -99,6 +99,9 @@ public static class WaybillExcelWriter
                 XlsxCell.OfText(WaybillReport.Value(trip, "Amount_Received", "-")),
                 XlsxCell.OfNumber(WaybillReport.Number(trip, "Mpesa_Amount"), XlsxStyle.Money),
                 XlsxCell.OfNumber(WaybillReport.Number(trip, "Cash_amount"), XlsxStyle.Money),
+                XlsxCell.OfNumber(WaybillReport.TripExpected(trip), XlsxStyle.Money),
+                XlsxCell.OfNumber(WaybillReport.TripShortage(trip), XlsxStyle.Money),
+                XlsxCell.OfText(WaybillReport.TripShortage(trip) > 0 ? WaybillReport.ShortageAgent(trip) : "-"),
                 XlsxCell.OfText(WaybillReport.TripStatus(trip)),
                 XlsxCell.OfText(WaybillReport.Value(trip, "Closed_by", "-")),
                 XlsxCell.OfText(WaybillReport.Value(trip, "Started_By", "-")),

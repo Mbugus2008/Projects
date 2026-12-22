@@ -41,7 +41,7 @@ try {
         # main reaches its own BC over loopback
         $cfgPath = Join-Path $target 'appsettings.json'
         $cfg = Get-Content $cfgPath -Raw | ConvertFrom-Json
-        $cfg.Embakasi.BaseUrl = "http://localhost:1158/EmbaShuttle/ODataV4/Company('Embakasi Shuttle')"
+        $cfg.Embakasi.BaseUrl = "https://main.trimline.co.ke:1168/EmbaShuttleService/ODataV4/Company('Embakasi Shuttle')"
         ($cfg | ConvertTo-Json -Depth 12) | Set-Content $cfgPath -Encoding UTF8
 
         icacls $target /grant 'IIS_IUSRS:(OI)(CI)RX' /T /Q | Out-Null

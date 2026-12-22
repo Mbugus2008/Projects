@@ -1,0 +1,270 @@
+@model Matatu_Dashboard.Models.EmbakasiRoleCenterViewModel
+@{
+    Layout = null;
+    var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
+    var baseUrl = string.IsNullOrWhiteSpace(pathBase) ? "/embakasi" : $"{pathBase}/embakasi";
+
+    string Money(decimal value) => "KES " + value.ToString("N2");
+    string Short(decimal value) => Math.Abs(value) >= 1_000_000
+        ? "KES " + (value / 1_000_000m).ToString("0.00") + "M"
+        : Math.Abs(value) >= 10_000
+            ? "KES " + (value / 1_000m).ToString("0.0") + "K"
+            : Money(value);
+    string Num(int value) => value.ToString("N0");
+}
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#003060" />
+    <title>@ViewData["Title"]</title>
+    <link rel="icon" type="image/png" href="~/img/embashuttle.png" />
+    <link rel="apple-touch-icon" href="~/img/embashuttle.png" />
+    <style>
+        :root {
+            --brand: #003060;
+            --brand2: #0B4E86;
+            --accent: #E11D2C;
+            --accent2: #1070F0;
+            --steel: #909090;
+            --ink: #14243A; --muted: #6B7280;
+            --bg: #F3F5F9; --card: #FFFFFF; --line: #E1E5EC; --green: #2E7D32; --red: #E11D2C;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+        header {
+            background: linear-gradient(135deg, var(--brand) 0%, var(--brand2) 62%, #1A6AB8 100%); color: #fff; padding: 12px 22px;
+            display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
+            box-shadow: 0 2px 10px rgba(0, 48, 96, .35); border-bottom: 3px solid var(--accent);
+        }
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .brand img { height: 44px; width: auto; border-radius: 8px; background: #fff; padding: 3px 6px; }
+        .brand .txt { display: flex; flex-direction: column; }
+        .brand b { font-size: 19px; letter-spacing: .5px; }
+        .brand span { font-size: 12px; opacity: .9; }
+        .hstats { display: flex; gap: 22px; flex-wrap: wrap; }
+        .hstats div { display: flex; flex-direction: column; }
+        .hstats b { font-size: 19px; font-variant-numeric: tabular-nums; }
+        .hstats span { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
+
+        .ribbon {
+            background: #F6F8FB; border-bottom: 1px solid var(--line); box-shadow: 0 2px 6px rgba(16,24,40,.06);
+            display: flex; padding: 6px 10px; flex-wrap: wrap; align-items: center; gap: 8px;
+        }
+        .rbtn {
+            border: 0; background: transparent; color: var(--ink); border-radius: 6px; padding: 6px 10px;
+            font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; text-decoration: none;
+            display: inline-flex; align-items: center; gap: 6px;
+        }
+        .rbtn:hover { background: #E7EDF6; }
+        .rbtn.active { background: #D9E6F7; color: var(--brand); box-shadow: inset 0 0 0 1px #B4CDEA, inset 0 -2px 0 var(--accent); }
+        .rbtn svg { width: 18px; height: 18px; flex: none; }
+        .sep { width: 1px; height: 26px; background: #E1E6EF; margin: 0 4px; }
+        #updated { font-size: 12px; color: var(--muted); margin-left: auto; }
+        #error {
+            display: none; max-width: 1200px; margin: 14px auto 0; padding: 12px 16px; border-radius: 10px;
+            background: #FDECEA; border: 1px solid #F5C6C4; color: #B3261E; font-size: 14px;
+        }
+        main { max-width: 1200px; margin: 20px auto; padding: 0 16px 40px; }
+
+        .fxcard {
+            position: relative; margin: 0 0 18px; padding: 14px 16px 14px; border-radius: 18px; overflow: hidden;
+            background: radial-gradient(120% 150% at 0% 0%, rgba(16,112,240,.34), transparent 58%),
+                        radial-gradient(120% 150% at 100% 0%, rgba(225,29,44,.20), transparent 56%),
+                        linear-gradient(155deg, #04101F 0%, #08192C 55%, #050F1C 100%);
+            border: 1px solid rgba(16,112,240,.24);
+            box-shadow: 0 14px 34px rgba(3,10,20,.34), inset 0 0 46px rgba(16,112,240,.10);
+        }
+        .fxcard::after {
+            content: ""; position: absolute; left: -10%; right: -10%; top: -55%; height: 80%; pointer-events: none;
+            background: conic-gradient(from 180deg, rgba(16,112,240,.20), rgba(225,29,44,.14), rgba(34,184,217,.16), rgba(16,112,240,.20));
+            filter: blur(46px); opacity: .55;
+        }
+        .fxgrid {
+            position: absolute; inset: 0; pointer-events: none;
+            background-image: linear-gradient(rgba(120,170,255,.08) 1px, transparent 1px),
+                              linear-gradient(90deg, rgba(120,170,255,.08) 1px, transparent 1px);
+            background-size: 30px 30px;
+            -webkit-mask-image: radial-gradient(75% 85% at 50% 30%, #000 35%, transparent 100%);
+            mask-image: radial-gradient(75% 85% at 50% 30%, #000 35%, transparent 100%);
+        }
+        .fxhead { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+        .fxtitle { font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; font-weight: 800; color: #7FA9D8; }
+        .fxsub { font-size: 11.5px; color: #6E93BE; }
+        .fxhead-right { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .rbtn.newbtn { background: #D9E6F7; color: var(--brand); box-shadow: inset 0 0 0 1px #B4CDEA; }
+        .rbtn.newbtn:hover { background: #C7DBF2; }
+
+        .fleetricks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; position: relative; }
+        .trick { background: rgba(120,170,255,.06); border: 1px solid rgba(120,170,255,.14); border-radius: 12px; padding: 10px 12px; }
+        .trick span { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #7FA3D0; }
+        .trick b { display: block; font-size: 19px; color: #EAF4FF; font-variant-numeric: tabular-nums; margin-top: 2px; }
+        .trick b.alert { color: #FF5C6C; }
+        .trick b.pos { color: #34D399; }
+        .trick.alerttile { border-color: rgba(255,92,108,.45); background: rgba(255,92,108,.10); }
+        .trick i { display: block; font-style: normal; font-size: 11px; color: #7FA3D0; margin-top: 2px; }
+        .fxnote { position: relative; margin-top: 10px; font-size: 11px; color: #7FA3D0; }
+
+        @@media (max-width: 860px) {
+            .fxcard { padding: 12px 12px 10px; }
+            header { padding: 12px 14px; }
+        }
+        @@media (max-width: 700px) {
+            body { -webkit-text-size-adjust: 100%; }
+            header { gap: 10px; }
+            .brand img { height: 34px; }
+            .brand b { font-size: 16px; letter-spacing: .3px; }
+            .brand .txt span { font-size: 10.5px; }
+            .hstats { gap: 16px; }
+            .hstats div:nth-child(2) { display: none; }
+            .hstats b { font-size: 15px; }
+            .hstats span { font-size: 9px; }
+            .ribbon { flex-wrap: wrap; padding: 6px 8px; row-gap: 6px; }
+            .rbtn { flex: 0 0 auto; min-height: 34px; }
+            #updated { flex: 0 0 auto; order: 6; font-size: 11px; white-space: nowrap; }
+            main { margin: 12px auto; padding: 0 10px 26px; }
+            .fxcard { border-radius: 14px; margin-bottom: 12px; }
+            .fxtitle { font-size: 10.5px; letter-spacing: .12em; }
+            .fxsub { font-size: 10.5px; }
+            .fleetricks { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+            .trick b { font-size: 16px; }
+        }
+        @@media (max-width: 420px) {
+            .brand .txt span { display: none; }
+            .fleetricks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @@media print {
+            header, .ribbon { display: none !important; }
+            body { background: #fff; }
+            .fxcard { box-shadow: none; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <img src="~/img/embashuttle.png" alt="Embakasi Shuttle" />
+        <div class="txt">
+            <b>EMBAKASI SHUTTLE</b>
+            <span>Role Center</span>
+        </div>
+    </div>
+    <div class="hstats">
+        <div><span>Members</span><b>@Num(Model.Members)</b></div>
+        <div><span>Vehicles</span><b>@Num(Model.Vehicles)</b></div>
+        <div><span>Unallocated bonus</span><b style="color:@(Model.UnallocatedCrewBonus > 0 ? "#FFB4AB" : "#EAF4FF")">@Short(Model.UnallocatedCrewBonus)</b></div>
+    </div>
+</header>
+
+<div class="ribbon">
+    <a class="rbtn active" href="@(baseUrl)/rolecenter">Role Center</a>
+    <a class="rbtn" href="@baseUrl">Collections</a>
+    @if (!string.IsNullOrWhiteSpace(Model.WebClientUrl))
+    {
+        <span class="sep"></span>
+        <a class="rbtn newbtn" href="@(baseUrl)/payments" title="New Payment/Receipt - opens the portal's payments page (sign in with your BC credentials)"><svg viewBox="0 0 24 24" fill="none" stroke="#2FA84F" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>New Payment/Receipt</a>
+    }
+    <span class="sep"></span>
+    <a class="rbtn" href="@(baseUrl)/rolecenter"><svg viewBox="0 0 24 24" fill="none" stroke="#2FA84F" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><polyline points="21 3.2 21 9 15.2 9" /></svg>Refresh</a>
+    <span id="updated">Updated @Model.RetrievedAt.ToString("HH:mm:ss")</span>
+</div>
+
+<div id="error">@Model.ErrorMessage</div>
+
+<main>
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Sacco</span>
+            <span class="fxsub">Members / investors</span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>Members</span><b>@Num(Model.Members)</b><i>on the register</i></div>
+            <div class="trick"><span>Member deposits</span><b>@Money(Model.MemberDeposits)</b><i>deposit balances</i></div>
+            <div class="trick"><span>Loans disbursed</span><b>@Num(Model.DisbursedLoans)</b><i>loan applications</i></div>
+        </div>
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Services &middot; vehicles</span>
+            <span class="fxsub">Fleet and bonus cues</span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>Vehicles</span><b>@Num(Model.Vehicles)</b><i>in the fleet</i></div>
+            <div class="trick"><span>Investors</span><b>@Num(Model.Investors)</b><i>member category</i></div>
+            <div class="trick"><span>Crew</span><b>@Num(Model.Crew)</b><i>member category</i></div>
+            <div class="trick @(Model.UnallocatedCrewBonus > 0 ? "alerttile" : "")">
+                <span>Unallocated crew bonus</span>
+                <b class="@(Model.UnallocatedCrewBonus > 0 ? "alert" : "")">@Money(Model.UnallocatedCrewBonus)</b>
+                <i>G/L 4020 balance</i>
+            </div>
+        </div>
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Balances</span>
+            <span class="fxsub">SMS and cash</span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>SMS balance</span><b>@Num(Model.SmsBalance)</b><i>bulk sms credits</i></div>
+            <div class="trick"><span>Cash at hand</span><b>@Money(Model.CashAtHand)</b><i>G/L 3010 &middot; Cashiers</i></div>
+        </div>
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Payments</span>
+            <span class="fxhead-right">
+                <span class="fxsub">Bank payments &amp; receipts</span>
+            </span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>Pending payments</span><b>@Money(Model.PendingPayments)</b><i>not yet posted</i></div>
+            <div class="trick"><span>Posted payments</span><b>@Money(Model.PostedPayments)</b><i>posted</i></div>
+            <div class="trick"><span>Posted receipts</span><b>@Money(Model.PostedReceipts)</b><i>posted</i></div>
+        </div>
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Parcel &middot; today</span>
+            <span class="fxsub">same filter as the role center part</span>
+        </div>
+        <div class="fleetricks">
+            <div class="trick"><span>Pending</span><b>@Num(Model.ParcelPending)</b><i>created today</i></div>
+            <div class="trick"><span>In transit</span><b>@Num(Model.ParcelInTransit)</b><i>sent today</i></div>
+            <div class="trick"><span>Waiting collection</span><b>@Num(Model.ParcelWaitingCollection)</b><i>open</i></div>
+            <div class="trick"><span>Collected</span><b class="@(Model.ParcelCollected > 0 ? "pos" : "")">@Num(Model.ParcelCollected)</b><i>collected today</i></div>
+            <div class="trick"><span>Unpaid parcels</span><b class="@(Model.ParcelUnpaid > 0 ? "alert" : "")">@Num(Model.ParcelUnpaid)</b><i>not paid</i></div>
+            <div class="trick @(Model.ParcelUncollectedPaid > 0 ? "alerttile" : "")">
+                <span>Uncollected paid</span>
+                <b class="@(Model.ParcelUncollectedPaid > 0 ? "alert" : "")">@Num(Model.ParcelUncollectedPaid)</b>
+                <i>paid but not collected</i>
+            </div>
+        </div>
+    </div>
+
+    <div class="fxnote" style="position:relative; color:#6B7280; text-align:center">Read-only mirror of the NAV role center cues &middot; live from EmbaShuttle</div>
+</main>
+
+<script>
+    (function () {
+        var error = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.ErrorMessage ?? string.Empty));
+        if (error) {
+            var box = document.getElementById('error');
+            box.textContent = 'Could not load EmbaShuttle role center: ' + error;
+            box.style.display = 'block';
+        }
+    })();
+</script>
+</body>
+</html>

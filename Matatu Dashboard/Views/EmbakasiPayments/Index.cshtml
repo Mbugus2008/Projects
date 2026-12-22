@@ -1,0 +1,347 @@
+@model Matatu_Dashboard.Models.EmbakasiPaymentsListViewModel
+@{
+    Layout = "_PaymentsLayout";
+    var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
+    var paymentsBase = pathBase + "/embakasi/payments";
+
+    string Money(decimal value) => "KES " + value.ToString("N2");
+
+    var accountTypes = new[]
+    {
+        "G/L Account", "Member Account", "Loan Disbursal", "Customer", "Loan Refund",
+        "Vendor", "Loan Interest", "Loan Principle", "Bank Account"
+    };
+}
+
+<div class="fxcard">
+    <div class="fxhead">
+        <span class="fxtitle">New payments &amp; receipts</span>
+        <span class="fxsub">@Model.Rows.Count unposted document@(Model.Rows.Count == 1 ? string.Empty : "s") &middot; newest first</span>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+    {
+        <div class="flash err" style="margin:0 0 12px">@Model.ErrorMessage</div>
+    }
+
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="fxempty">No unposted payments or receipts. Use <b>+ New Payment/Receipt</b> above to create one.</div>
+    }
+    else
+    {
+        <div class="ptable">
+            <div class="ptbl">
+                <div class="prow list phdr">
+                    <span>Type</span><span>Document No</span><span>Posting Date</span><span>Account</span><span>Amount</span>
+                    <span>Description</span><span>External Doc</span><span>Created By</span><span>Created On</span>
+                </div>
+                @foreach (var row in Model.Rows)
+                {
+                    <div class="prow list body">
+                        <span><span class="pill @(row.PostingType == "Receipts" ? "rec" : "pay")">@row.PostingType</span></span>
+                        <span><a href="@paymentsBase/Card/@Uri.EscapeDataString(row.DocumentNo)">@row.DocumentNo</a></span>
+                        <span>@row.PostingDate.ToString("dd MMM yyyy")</span>
+                        <span>@row.AccountNo@(string.IsNullOrWhiteSpace(row.AccountName) ? string.Empty : " · " + row.AccountName)</span>
+                        <span>@Money(row.Amount)</span>
+                        <span>@row.PostingDescription</span>
+                        <span>@row.ExternalDocumentNo</span>
+                        <span>@row.CreatedBy</span>
+                        <span>@row.CreatedOn.ToString("dd MMM HH:mm")</span>
+                    </div>
+                }
+                <div class="prow list total">
+                    <span>Total</span><span>@Model.Rows.Count</span><span></span><span></span><span>@Money(Model.TotalAmount)</span>
+                    <span></span><span></span><span></span><span></span>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<dialog class="paymodal" id="newPayDialog" aria-labelledby="newPayTitle">
+    <div class="fxcard">
+        <div class="fxhead">
+            <span class="fxtitle" id="newPayTitle">New payment / receipt</span>
+            <span class="fxsub">header, details, then create &middot; BC assigns the document number</span>
+        </div>
+
+        <form class="frm" method="post" action="@paymentsBase/Create" id="newPayForm">
+            @Html.AntiForgeryToken()
+            <div class="row">
+                <label>
+                    Posting type
+                    <select name="PostingType">
+                        <option value="Payments" selected>Payments</option>
+                        <option value="Receipts">Receipts</option>
+                    </select>
+                </label>
+                <label>
+                    Posting to
+                    <select name="PostingTo">
+                        <option value="" selected>(blank)</option>
+                        <option value="Issue Tyres">Issue Tyres</option>
+                    </select>
+                </label>
+                <label>
+                    Account type
+                    <select name="AccountType">
+                        @foreach (var type in accountTypes)
+                        {
+                            <option value="@type">@type</option>
+                        }
+                    </select>
+                </label>
+                <label>Member no <input name="MemberNo" data-lookup="members" spellcheck="false" /></label>
+                <label>Account no <input name="AccountNo" data-lookup="account" spellcheck="false" /></label>
+                <label>Amount <input name="Amount" type="number" step="0.01" value="0" /></label>
+                <label>Posting date <input name="PostingDate" type="date" value="@DateTime.Today.ToString("yyyy-MM-dd")" /></label>
+                <label>Posting description <input name="PostingDescription" maxlength="50" /></label>
+                <label>External document no <input name="ExternalDocumentNo" maxlength="30" /></label>
+                <label>Payment method <input name="PaymentMethod" data-lookup="paymentMethods" maxlength="20" /></label>
+                <label>Global dimension 1 <input name="GlobalDimension1" maxlength="20" /></label>
+                <label>Vehicle no <input name="VehicleCode" data-lookup="vehicles" maxlength="20" /></label>
+            </div>
+
+            <div class="detailshead">
+                <span class="fxtitle">Details</span>
+                <span class="fxsub">editable line list &middot; Tab / Enter through the last row adds a new line &middot; empty lines are ignored</span>
+            </div>
+
+            <div class="gridwrap">
+                <div class="dgrid" id="detailGrid">
+                    <div class="dgrow dghead">
+                        <span>Line</span><span>Account Type</span><span>Member No</span><span>Account No</span>
+                        <span>Account Name</span><span>Amount</span><span>Posting Description</span>
+                        <span>Cheque No</span><span>Vehicle</span><span>Trans. Type</span><span>Loan No</span><span></span>
+                    </div>
+                    <div id="detailRows">
+                        <div class="dgrow">
+                            <span class="dcell lineno">10</span>
+                            <span class="dcell">
+                                <select data-f="AccountType" name="Details[0].AccountType">
+                                    @foreach (var type in accountTypes)
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </select>
+                            </span>
+                            <span class="dcell"><input data-f="MemberNo" name="Details[0].MemberNo" data-lookup="members" spellcheck="false" /></span>
+                            <span class="dcell"><input data-f="AccountNo" name="Details[0].AccountNo" data-lookup="account" spellcheck="false" /></span>
+                            <span class="dcell acctname" data-acctname="1"></span>
+                            <span class="dcell"><input data-f="Amount" name="Details[0].Amount" type="number" step="0.01" value="0" /></span>
+                            <span class="dcell"><input data-f="PostingDescription" name="Details[0].PostingDescription" maxlength="50" /></span>
+                            <span class="dcell"><input data-f="ChequeNo" name="Details[0].ChequeNo" maxlength="20" spellcheck="false" /></span>
+                            <span class="dcell"><input data-f="VehicleCode" name="Details[0].VehicleCode" data-lookup="vehicles" maxlength="20" spellcheck="false" /></span>
+                            <span class="dcell"><input data-f="TransactionType" name="Details[0].TransactionType" data-lookup="transtypes" maxlength="20" spellcheck="false" /></span>
+                            <span class="dcell"><input data-f="LoanNo" name="Details[0].LoanNo" data-lookup="loans" maxlength="20" spellcheck="false" /></span>
+                            <span class="dcell del"><button type="button" class="removedetail" tabindex="-1" title="Delete line">&times;</button></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="gridbar">
+                <button type="button" id="addDetailBtn" class="fxbtn">+ New line</button>
+                <span class="hint">Type a code or a name — the matching list appears while you type (member, G/L account, vendor, bank account, loan, vehicle …).</span>
+            </div>
+
+            <div class="actions">
+                <button type="submit" class="fxbtn primary">Create document</button>
+                <button type="button" class="fxbtn" onclick="document.getElementById('newPayDialog').close()">Cancel</button>
+                <span class="hint">The header and all detail rows are created in BC in one go.</span>
+            </div>
+        </form>
+    </div>
+</dialog>
+
+<template id="detailTemplate">
+    <div class="dgrow">
+        <span class="dcell lineno"></span>
+        <span class="dcell">
+            <select data-f="AccountType" name="Details[__i__].AccountType">
+                @foreach (var type in accountTypes)
+                {
+                    <option value="@type">@type</option>
+                }
+            </select>
+        </span>
+        <span class="dcell"><input data-f="MemberNo" name="Details[__i__].MemberNo" data-lookup="members" spellcheck="false" /></span>
+        <span class="dcell"><input data-f="AccountNo" name="Details[__i__].AccountNo" data-lookup="account" spellcheck="false" /></span>
+        <span class="dcell acctname" data-acctname="1"></span>
+        <span class="dcell"><input data-f="Amount" name="Details[__i__].Amount" type="number" step="0.01" value="0" /></span>
+        <span class="dcell"><input data-f="PostingDescription" name="Details[__i__].PostingDescription" maxlength="50" /></span>
+        <span class="dcell"><input data-f="ChequeNo" name="Details[__i__].ChequeNo" maxlength="20" spellcheck="false" /></span>
+        <span class="dcell"><input data-f="VehicleCode" name="Details[__i__].VehicleCode" data-lookup="vehicles" maxlength="20" spellcheck="false" /></span>
+        <span class="dcell"><input data-f="TransactionType" name="Details[__i__].TransactionType" data-lookup="transtypes" maxlength="20" spellcheck="false" /></span>
+        <span class="dcell"><input data-f="LoanNo" name="Details[__i__].LoanNo" data-lookup="loans" maxlength="20" spellcheck="false" /></span>
+        <span class="dcell del"><button type="button" class="removedetail" tabindex="-1" title="Delete line">&times;</button></span>
+    </div>
+</template>
+
+<script>
+    (function () {
+        var dlg = document.getElementById('newPayDialog');
+        if (!dlg) { return; }
+        var rows = document.getElementById('detailRows');
+        var addBtn = document.getElementById('addDetailBtn');
+        var tpl = document.getElementById('detailTemplate');
+        var form = document.getElementById('newPayForm');
+
+        function rowList() { return rows.querySelectorAll('.dgrow'); }
+
+        function hasData(row) {
+            var inputs = row.querySelectorAll('input');
+            for (var i = 0; i < inputs.length; i++) {
+                var value = (inputs[i].value || '').trim();
+                if (!value) { continue; }
+                if (inputs[i].type === 'number' && Number(value) === 0) { continue; }
+                return true;
+            }
+            return false;
+        }
+
+        function renumber() {
+            var list = rowList();
+            for (var i = 0; i < list.length; i++) {
+                var no = list[i].querySelector('.lineno');
+                if (no) { no.textContent = String((i + 1) * 10); }
+                var fields = list[i].querySelectorAll('[name]');
+                for (var j = 0; j < fields.length; j++) {
+                    fields[j].name = fields[j].name.replace(/Details\[\d+\]/, 'Details[' + i + ']');
+                }
+            }
+        }
+
+        function refreshName(row) {
+            var select = row.querySelector('select[data-f="AccountType"]');
+            var codeInput = row.querySelector('input[data-f="AccountNo"]');
+            var cell = row.querySelector('[data-acctname]');
+            if (!select || !codeInput || !cell) { return; }
+            var pool = window.embakaAccountPool ? window.embakaAccountPool(select.value) : [];
+            var code = (codeInput.value || '').trim().toUpperCase();
+            var label = '';
+            if (code) {
+                for (var i = 0; i < pool.length; i++) {
+                    if ((pool[i].value || '').toUpperCase() === code) { label = pool[i].label || ''; break; }
+                }
+            }
+            cell.textContent = label;
+            cell.title = label;
+        }
+
+        function bindRow(row) {
+            if (window.embakaBindLookup) {
+                var lookups = row.querySelectorAll('[data-lookup]');
+                for (var i = 0; i < lookups.length; i++) { window.embakaBindLookup(lookups[i]); }
+            }
+            refreshName(row);
+        }
+
+        function addRow() {
+            var count = rowList().length;
+            rows.insertAdjacentHTML('beforeend', tpl.innerHTML.replace(/__i__/g, String(count)));
+            var row = rows.lastElementChild;
+            bindRow(row);
+            renumber();
+            return row;
+        }
+
+        function ensureTrailingBlank() {
+            var list = rowList();
+            if (!list.length) { addRow(); return; }
+            if (hasData(list[list.length - 1])) { addRow(); }
+        }
+
+        window.openNewPayDialog = function (ev) {
+            if (ev) { ev.preventDefault(); }
+            if (!dlg.open) { dlg.showModal(); }
+            var first = dlg.querySelector('input[name="AccountNo"]');
+            if (first) { first.focus(); }
+        };
+
+        addBtn.addEventListener('click', function () {
+            var row = addRow();
+            var first = row.querySelector('select, input');
+            if (first) { first.focus(); }
+        });
+
+        rows.addEventListener('input', function (e) {
+            var row = e.target.closest('.dgrow');
+            if (!row) { return; }
+            refreshName(row);
+            var list = rowList();
+            if (row === list[list.length - 1]) { ensureTrailingBlank(); }
+        });
+
+        rows.addEventListener('change', function (e) {
+            var row = e.target.closest('.dgrow');
+            if (row && e.target.matches('select[data-f="AccountType"]')) { refreshName(row); }
+        });
+
+        rows.addEventListener('focusin', function (e) {
+            var row = e.target.closest('.dgrow');
+            var list = rowList();
+            if (row && list.length && row === list[list.length - 1]) { ensureTrailingBlank(); }
+        });
+
+        rows.addEventListener('keydown', function (e) {
+            if (e.defaultPrevented) { return; }
+            var target = e.target;
+            if (!target.matches('.dcell input, .dcell select')) { return; }
+            var row = target.closest('.dgrow');
+            var list = rowList();
+            var index = Array.prototype.indexOf.call(list, row);
+
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var order = Array.prototype.slice.call(row.querySelectorAll('input, select'));
+                var pos = order.indexOf(target);
+                if (pos >= 0 && pos < order.length - 1) { order[pos + 1].focus(); return; }
+                var next = list[index + 1];
+                if (!next) { next = addRow(); }
+                var first = next.querySelector('select, input');
+                if (first) { first.focus(); }
+                ensureTrailingBlank();
+            } else if (target.tagName === 'INPUT' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                var field = target.getAttribute('data-f');
+                if (!field) { return; }
+                var other = list[index + (e.key === 'ArrowDown' ? 1 : -1)];
+                if (!other && e.key === 'ArrowDown') { other = addRow(); }
+                if (!other) { return; }
+                var same = other.querySelector('[data-f="' + field + '"]');
+                if (same) { e.preventDefault(); same.focus(); }
+            }
+        });
+
+        rows.addEventListener('click', function (e) {
+            var button = e.target.closest('.removedetail');
+            if (!button) { return; }
+            var row = button.closest('.dgrow');
+            var list = rowList();
+            if (list.length <= 1) {
+                var inputs = row.querySelectorAll('input');
+                for (var i = 0; i < inputs.length; i++) { inputs[i].value = inputs[i].type === 'number' ? '0' : ''; }
+                var select = row.querySelector('select');
+                if (select) { select.selectedIndex = 0; }
+                refreshName(row);
+                return;
+            }
+            row.remove();
+            renumber();
+            ensureTrailingBlank();
+        });
+
+        form.addEventListener('submit', function () {
+            var list = rowList();
+            for (var i = 0; i < list.length; i++) {
+                if (!hasData(list[i]) && list.length > 1) { list[i].remove(); }
+            }
+            renumber();
+        });
+
+        dlg.addEventListener('click', function (e) {
+            if (e.target === dlg) { dlg.close(); }
+        });
+    })();
+</script>

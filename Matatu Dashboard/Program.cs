@@ -15,9 +15,11 @@ builder.Services.AddScoped<BusinessCentralDashboardService>();
 builder.Services.Configure<KmosOptions>(builder.Configuration.GetSection("Kmos"));
 builder.Services.AddScoped<KmosDashboardService>();
 
-// EmbaShuttle (Embakasi Shuttle) is a third NAV instance on main.trimline.co.ke (ODataV4 on 1158).
+// EmbaShuttleService (Embakasi Shuttle) is a third NAV instance on main.trimline.co.ke (ODataV4 over HTTPS on 1168).
 builder.Services.Configure<EmbakasiOptions>(builder.Configuration.GetSection("Embakasi"));
 builder.Services.AddScoped<EmbakasiDashboardService>();
+builder.Services.AddSingleton<EmbakasiAuthService>();
+builder.Services.AddScoped<EmbakasiPaymentsService>();
 
 builder.Services.AddHostedService<ShareDashboardWarmService>();
 
@@ -151,6 +153,26 @@ app.MapControllerRoute(
     name: "kmos",
     pattern: "kmos/{range?}",
     defaults: new { controller = "Kmos", action = "Index" });
+
+app.MapControllerRoute(
+    name: "embakasi-login",
+    pattern: "embakasi/login",
+    defaults: new { controller = "EmbakasiPayments", action = "Login" });
+
+app.MapControllerRoute(
+    name: "embakasi-payments",
+    pattern: "embakasi/payments/{action=Index}/{id?}",
+    defaults: new { controller = "EmbakasiPayments", action = "Index" });
+
+app.MapControllerRoute(
+    name: "embakasi-rolecenter",
+    pattern: "embakasi/rolecenter",
+    defaults: new { controller = "Embakasi", action = "RoleCenter" });
+
+app.MapControllerRoute(
+    name: "embakasi-daily-csv",
+    pattern: "embakasi/daily.csv",
+    defaults: new { controller = "Embakasi", action = "DailyCsv" });
 
 app.MapControllerRoute(
     name: "embakasi",

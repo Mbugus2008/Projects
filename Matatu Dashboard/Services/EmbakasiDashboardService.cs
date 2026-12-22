@@ -10,8 +10,8 @@ using Microsoft.Extensions.Options;
 namespace Matatu_Dashboard.Services;
 
 /// <summary>
-/// Reads the Embakasi Shuttle NAV instance (EmbaShuttle on main.trimline.co.ke, ODataV4 on 1158)
-/// for the Embakasi dashboard.
+/// Reads the Embakasi Shuttle NAV instance (EmbaShuttleService on main.trimline.co.ke, ODataV4
+/// over HTTPS on 1168) for the Embakasi dashboard.
 ///
 /// Separate options section ("Embakasi"), cache keys and HTTP client from the CityServices and
 /// KMOS services. Everything is computed in memory: the NAV OData endpoint supports $filter,
@@ -70,6 +70,128 @@ public sealed class EmbakasiDashboardService
         if (_options.CacheSeconds > 0 && string.IsNullOrWhiteSpace(model.ErrorMessage))
         {
             _cache.Set(cacheKey, model, TimeSpan.FromSeconds(_options.CacheSeconds));
+        }
+
+        return model;
+    }
+
+    /// <summary>
+    /// Read-only mirror of the NAV Role Center: the cue table behind page 50050 (Services),
+    /// 50051 (Sacco) and 50076 (Parcel Activities) plus the latest SMS balance row.
+    /// </summary>
+    public async Task<EmbakasiRoleCenterViewModel> GetRoleCenterAsync(CancellationToken cancellationToken = default)
+    {
+        const string cacheKey = "embakasi:rolecenter";
+
+        if (_options.CacheSeconds > 0 && _cache.TryGetValue<EmbakasiRoleCenterViewModel>(cacheKey, out var cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var model = await BuildRoleCenterAsync(cancellationToken);
+
+        if (_options.CacheSeconds > 0 && string.IsNullOrWhiteSpace(model.ErrorMessage))
+        {
+            _cache.Set(cacheKey, model, TimeSpan.FromSeconds(_options.CacheSeconds));
+        }
+
+        return model;
+    }
+
+    private async Task<EmbakasiRoleCenterViewModel> BuildRoleCenterAsync(CancellationToken cancellationToken)
+    {
+        var model = new EmbakasiRoleCenterViewModel
+        {
+            RetrievedAt = DateTime.Now,
+            ServiceUrl = _options.BaseUrl,
+            WebClientUrl = _options.WebClientUrl
+        };
+
+        try
+        {
+            using var handler = CreateHandler();
+            using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Max(30, _options.TimeoutSeconds)) };
+
+            var truncation = new TruncationFlag();
+
+            var cuesTask = LoadAsync(
+                httpClient,
+                "RoleCenterCues",
+                null,
+                "Members,Member_Deposits,Share_Capital,Loan_Portfolio,Total_Loans,Vehicles,Investor,Crew,Staff," +
+                "Unallocated_Crew_Bonus,Cash_at_hand,PayBill_Sacco,PayBill_Services,PayBill_Services_Unposted," +
+                "Pending_Payments,Posted_Payments,Posted_Receipts",
+                10,
+                truncation,
+                cancellationToken);
+
+            var parcelTask = LoadSafeAsync(
+                httpClient,
+                "ParcelCues",
+                null,
+                "Pending,InTransit,Waiting_Collection,Collected,Upaid_Parcels,Uncollected_paid_Parcels",
+                10,
+                cancellationToken);
+
+            // same rule as the SmsBalance() function on table 50050: newest entry with Sent To Server = Yes
+            var smsTask = LoadSafeAsync(
+                httpClient,
+                "Sms",
+                "Sent_To_Server eq 'Yes'",
+                "Entry_No,Bulk_SMS_Balance",
+                _options.MaxMasterRows,
+                cancellationToken);
+
+            await Task.WhenAll(cuesTask, parcelTask, smsTask);
+
+            var cues = await cuesTask;
+            if (cues.Count > 0)
+            {
+                var cue = cues[0];
+                model.Members = Int(cue, "Members");
+                model.MemberDeposits = Dec(cue, "Member_Deposits");
+                model.ShareCapital = Dec(cue, "Share_Capital");
+                model.LoanPortfolio = Dec(cue, "Loan_Portfolio");
+                model.DisbursedLoans = Int(cue, "Total_Loans");
+                model.Vehicles = Int(cue, "Vehicles");
+                model.Investors = Int(cue, "Investor");
+                model.Crew = Int(cue, "Crew");
+                model.Staff = Int(cue, "Staff");
+                model.UnallocatedCrewBonus = Dec(cue, "Unallocated_Crew_Bonus");
+                model.CashAtHand = Dec(cue, "Cash_at_hand");
+                model.PayBillSacco = Dec(cue, "PayBill_Sacco");
+                model.PayBillServices = Dec(cue, "PayBill_Services");
+                model.PayBillServicesUnposted = Dec(cue, "PayBill_Services_Unposted");
+                model.PendingPayments = Dec(cue, "Pending_Payments");
+                model.PostedPayments = Dec(cue, "Posted_Payments");
+                model.PostedReceipts = Dec(cue, "Posted_Receipts");
+            }
+
+            var parcels = await parcelTask;
+            if (parcels.Count > 0)
+            {
+                var parcel = parcels[0];
+                model.ParcelPending = Int(parcel, "Pending");
+                model.ParcelInTransit = Int(parcel, "InTransit");
+                model.ParcelWaitingCollection = Int(parcel, "Waiting_Collection");
+                model.ParcelCollected = Int(parcel, "Collected");
+                model.ParcelUnpaid = Int(parcel, "Upaid_Parcels");
+                model.ParcelUncollectedPaid = Int(parcel, "Uncollected_paid_Parcels");
+            }
+
+            var smsRows = await smsTask;
+            var latestSms = smsRows
+                .OrderByDescending(row => Dec(row, "Entry_No"))
+                .FirstOrDefault();
+            if (latestSms.ValueKind == JsonValueKind.Object)
+            {
+                model.SmsBalance = Int(latestSms, "Bulk_SMS_Balance");
+            }
+        }
+        catch (Exception ex)
+        {
+            model.ErrorMessage = ex.Message;
+            _logger.LogError(ex, "Failed to load the Embakasi role center");
         }
 
         return model;
@@ -202,6 +324,7 @@ public sealed class EmbakasiDashboardService
                 .ToList();
 
             BuildTypeMix(model, transactions, transtypes);
+            BuildDaily(model, transactions);
             BuildVehicles(model, transactions, headers, daily, vehicles);
             model.ActiveVehicles = plates.Count > 0
                 ? model.Vehicles.Count(row => row.OperatingDays > 0)
@@ -272,6 +395,97 @@ public sealed class EmbakasiDashboardService
         }
 
         model.TypeMix = list;
+    }
+
+    /// <summary>
+    /// Date x vehicle pivot of the period's transactions - the layout of the BC collection sheet:
+    /// Savings = SHARES, Service = SERVICE, Bonus = BONUS, Legal = LEGAL, Maintenance = MAINTENANCE.
+    /// Other types (Parking, Crew savings) still count towards Total and are reported separately.
+    /// </summary>
+    private static void BuildDaily(EmbakasiDashboardViewModel model, List<JsonElement> transactions)
+    {
+        const int maxRows = 3000;
+        var buckets = new Dictionary<string, DailyBucket>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var transaction in transactions)
+        {
+            var plate = Plate(Str(transaction, "Loan_No"));
+            var date = ParseDate(Str(transaction, "Transaction_Date"));
+            if (plate.Length == 0 || !date.HasValue)
+            {
+                continue;
+            }
+
+            var key = date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "|" + plate;
+            if (!buckets.TryGetValue(key, out var bucket))
+            {
+                bucket = new DailyBucket(date.Value.Date, plate);
+                buckets[key] = bucket;
+            }
+
+            bucket.Add(Code(transaction), Dec(transaction, "Amount"));
+        }
+
+        var rows = buckets.Values
+            .OrderByDescending(bucket => bucket.Date)
+            .ThenBy(bucket => bucket.Vehicle, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        model.DailyRowCount = rows.Count;
+        model.DailyTruncated = rows.Count > maxRows;
+        model.Daily = rows
+            .Take(maxRows)
+            .Select(bucket => new EmbakasiDailyRowViewModel
+            {
+                Date = bucket.Date,
+                DayLabel = bucket.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                Vehicle = bucket.Vehicle,
+                Savings = bucket.Savings,
+                Service = bucket.Service,
+                Bonus = bucket.Bonus,
+                Legal = bucket.Legal,
+                Maintenance = bucket.Maintenance,
+                Other = bucket.Other,
+                Total = bucket.Total,
+                Lines = bucket.Lines
+            })
+            .ToList();
+    }
+
+    private sealed class DailyBucket
+    {
+        public DailyBucket(DateTime date, string vehicle)
+        {
+            Date = date;
+            Vehicle = vehicle;
+        }
+
+        public DateTime Date { get; }
+        public string Vehicle { get; }
+        public decimal Savings { get; private set; }
+        public decimal Service { get; private set; }
+        public decimal Bonus { get; private set; }
+        public decimal Legal { get; private set; }
+        public decimal Maintenance { get; private set; }
+        public decimal Other { get; private set; }
+        public decimal Total { get; private set; }
+        public int Lines { get; private set; }
+
+        public void Add(string code, decimal amount)
+        {
+            switch (code)
+            {
+                case "SHARES": Savings += amount; break;
+                case "SERVICE": Service += amount; break;
+                case "BONUS": Bonus += amount; break;
+                case "LEGAL": Legal += amount; break;
+                case "MAINTENANCE": Maintenance += amount; break;
+                default: Other += amount; break;
+            }
+
+            Total += amount;
+            Lines++;
+        }
     }
 
     private static void BuildVehicles(
@@ -545,13 +759,13 @@ public sealed class EmbakasiDashboardService
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Embakasi request failed for {Url}: {StatusCode} {Payload}", url, response.StatusCode, payload);
-                throw new InvalidOperationException($"EmbaShuttle returned {(int)response.StatusCode} {response.ReasonPhrase} for {entity}: {Shorten(payload)}");
+                throw new InvalidOperationException($"EmbaShuttleService returned {(int)response.StatusCode} {response.ReasonPhrase} for {entity}: {Shorten(payload)}");
             }
 
             using var document = JsonDocument.Parse(payload);
             if (!document.RootElement.TryGetProperty("value", out var valueElement) || valueElement.ValueKind != JsonValueKind.Array)
             {
-                throw new InvalidOperationException($"EmbaShuttle response for {entity} did not contain an OData value array.");
+                throw new InvalidOperationException($"EmbaShuttleService response for {entity} did not contain an OData value array.");
             }
 
             foreach (var item in valueElement.EnumerateArray())
@@ -682,8 +896,12 @@ public sealed class EmbakasiDashboardService
         var cache = new CredentialCache();
         if (Uri.TryCreate(_options.BaseUrl, UriKind.Absolute, out var uri))
         {
-            cache.Add(uri, "NTLM", credential);
+            // EmbaShuttleService runs with ClientServicesCredentialType=Windows, so the services
+            // challenge with NTLM/Negotiate (a Windows/AD account such as MBRANCH). Basic stays in
+            // the cache so the dashboard also works if the instance is switched to NavUserPassword.
+            cache.Add(uri, "Basic", credential);
             cache.Add(uri, "Negotiate", credential);
+            cache.Add(uri, "NTLM", credential);
         }
 
         return cache;
@@ -698,6 +916,7 @@ public sealed class EmbakasiDashboardService
 
     private static string NormalizeRange(string? range) => range?.Trim().ToLowerInvariant() switch
     {
+        "yesterday" or "yday" => "yesterday",
         "7" or "week" => "7",
         "30" or "month" => "30",
         "90" or "quarter" => "90",
@@ -709,6 +928,7 @@ public sealed class EmbakasiDashboardService
         var today = DateTime.Today;
         return range switch
         {
+            "yesterday" => (today.AddDays(-1), today, "Yesterday"),
             "7" => (today.AddDays(-6), today.AddDays(1), "Last 7 days"),
             "30" => (today.AddDays(-29), today.AddDays(1), "Last 30 days"),
             "90" => (today.AddDays(-89), today.AddDays(1), "Last 90 days"),
@@ -750,6 +970,8 @@ public sealed class EmbakasiDashboardService
         };
     }
 
+    private static int Int(JsonElement item, string property) => (int)Dec(item, property);
+
     private static DateTime? ParseDate(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -784,14 +1006,20 @@ public sealed class EmbakasiDashboardService
 
 public sealed class EmbakasiOptions
 {
-    /// <summary>ODataV4 base of the EmbaShuttle instance, up to and including the company segment.</summary>
-    public string BaseUrl { get; set; } = "http://main.trimline.co.ke:1158/EmbaShuttle/ODataV4/Company('Embakasi Shuttle')";
+    /// <summary>ODataV4 base of the EmbaShuttleService instance, up to and including the company segment.</summary>
+    public string BaseUrl { get; set; } = "https://main.trimline.co.ke:1168/EmbaShuttleService/ODataV4/Company('Embakasi Shuttle')";
 
     /// <summary>Falls back to the BusinessCentral credentials when left empty.</summary>
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string? Domain { get; set; }
     public bool UseDefaultCredentials { get; set; }
+
+    /// <summary>BC web client root (instance URL) - kept for reference/deep links.</summary>
+    public string WebClientUrl { get; set; } = string.Empty;
+
+    /// <summary>Optional override for the PortalBankPost SOAP codeunit endpoint; derived from BaseUrl (port - 1) when empty.</summary>
+    public string SoapCodeunitUrl { get; set; } = string.Empty;
 
     public int CacheSeconds { get; set; } = 60;
     public int TimeoutSeconds { get; set; } = 120;

@@ -34,7 +34,6 @@
         ("fuel", "Depot Fuel", Link("/fuel")),
         ("fuelsummary", "Fuel Summary", Link("/fuelsummary")),
         ("dispatch", "Dispatch Summary", Link("/dispatchsummary")),
-        ("tripbook", "Trip Book", Link("/tripbook")),
         ("triptargets", "Trip Targets", Link("/triptargets")),
         ("waybill", "Waybill Summary", Link("/waybillsummary")),
         ("loading", "Loading", Link("/loading")),
@@ -50,7 +49,6 @@
         path.StartsWith("/fuelsummary") ? "fuelsummary" :
         path.StartsWith("/fuel") ? "fuel" :
         path.StartsWith("/dispatchsummary") ? "dispatch" :
-        path.StartsWith("/tripbook") ? "tripbook" :
         path.StartsWith("/triptargets") ? "triptargets" :
         path.StartsWith("/waybillsummary") || path.StartsWith("/waybill") ? "waybill" :
         "dashboard";
@@ -59,12 +57,31 @@
         "yesterday" => "Yesterday",
         "week" => "This week",
         "month" => "This month",
-        _ => "Today"
+        "today" => "Today",
+        _ => DescribeRange(range)
     };
+
+    // A picked span (yyyy-MM-dd..yyyy-MM-dd) or a single date reads better than "Today".
+    string DescribeRange(string value)
+    {
+        var split = value.IndexOf("..", StringComparison.Ordinal);
+        if (split > 0 &&
+            DateTime.TryParseExact(value[..split], "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var from) &&
+            DateTime.TryParseExact(value[(split + 2)..], "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var to))
+        {
+            return from.Date == to.Date
+                ? from.ToString("dd MMM yyyy")
+                : $"{from:dd MMM} - {to:dd MMM yyyy}";
+        }
+
+        return DateTime.TryParseExact(value, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var single)
+            ? single.ToString("dd MMM yyyy")
+            : "Today";
+    }
 }
 <nav class="dash-nav" aria-label="Dashboards">
     <a class="dash-nav-brand" href="@($"{pathBase}/d/{range}")" aria-label="CityHoppa dashboards">
-        <img class="dash-nav-logo" src="@($"{pathBase}/img/cityhoppa.png")" alt="CityHoppa" />
+        <img class="dash-nav-logo" src="@($"{pathBase}/img/cityhoppa-mark.png")" alt="CityHoppa" />
         <span class="dash-nav-name">CityHoppa<small>Dashboards</small></span>
     </a>
     <span class="dash-nav-divider" aria-hidden="true"></span>
@@ -137,9 +154,11 @@
         flex: 0 0 30px;
         border-radius: 8px;
         object-fit: contain;
-        background: #ffffff;
-        border: 1px solid rgba(0, 107, 63, .18);
-        box-shadow: 0 4px 12px -6px rgba(0, 107, 63, .55);
+        /* CityHoppa mark with the white plate removed, so the artwork keeps its own
+           green/orange on any bar - light or dark. */
+        background: transparent;
+        border: 1px solid transparent;
+        box-shadow: none;
     }
 
     .dash-nav-name {

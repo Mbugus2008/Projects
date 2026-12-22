@@ -5,16 +5,46 @@
     var selectedRange = (ViewData["SelectedRange"] as string) ?? "today";
     var todayStr = DateTime.Today.ToString("yyyy-MM-dd");
     var yesterdayStr = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
-    var initialDate = DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
-        System.Globalization.DateTimeStyles.None, out var parsedDate)
-        ? parsedDate.ToString("yyyy-MM-dd")
-        : todayStr;
+
+    // The picker shows the day on screen: a picked date as-is, yesterday's date for the
+    // yesterday tab, otherwise today.
+    var initialDate = selectedRange == "yesterday"
+        ? yesterdayStr
+        : DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
+            System.Globalization.DateTimeStyles.None, out var parsedDate)
+            ? parsedDate.ToString("yyyy-MM-dd")
+            : todayStr;
     var printMode = (ViewData["PrintMode"] as bool?) ?? false;
     var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
     var basePath = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets" : $"{pathBase}/triptargets";
     var exportBase = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets-export" : $"{pathBase}/triptargets-export";
     var printBase = string.IsNullOrWhiteSpace(pathBase) ? "/triptargets-print" : $"{pathBase}/triptargets-print";
     var rangeSuffix = string.IsNullOrWhiteSpace(selectedRange) ? string.Empty : $"/{selectedRange}";
+
+    // The two pickers show the window on screen: an explicit from..to span, a single date, or the
+    // range the tab stands for.
+    var rangeFrom = initialDate;
+    var rangeTo = initialDate;
+    var spanSplit = selectedRange.IndexOf("..", StringComparison.Ordinal);
+    if (spanSplit > 0 &&
+        DateTime.TryParseExact(selectedRange[..spanSplit], "yyyy-MM-dd", null,
+            System.Globalization.DateTimeStyles.None, out var spanFrom) &&
+        DateTime.TryParseExact(selectedRange[(spanSplit + 2)..], "yyyy-MM-dd", null,
+            System.Globalization.DateTimeStyles.None, out var spanTo))
+    {
+        rangeFrom = spanFrom.ToString("yyyy-MM-dd");
+        rangeTo = spanTo.ToString("yyyy-MM-dd");
+    }
+    else if (selectedRange == "week")
+    {
+        rangeFrom = DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek + 6) % 7)).ToString("yyyy-MM-dd");
+        rangeTo = todayStr;
+    }
+    else if (selectedRange == "month")
+    {
+        rangeFrom = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).ToString("yyyy-MM-dd");
+        rangeTo = todayStr;
+    }
     var retrievedAt = (DateTime?)ViewData["RetrievedAt"] ?? DateTime.Now;
 
     string Money(decimal value) => value.ToString("N0");
@@ -78,6 +108,9 @@
         .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 16px; }
         .metric-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 14px; box-shadow: var(--shadow); text-align: center; }
         .metric-card .label { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+        .metric-card.clickable { cursor: pointer; transition: border-color .15s ease, transform .15s ease; }
+        .metric-card.clickable:hover, .metric-card.clickable:focus-visible { border-color: rgba(180, 35, 24, .4); transform: translateY(-1px); outline: none; }
+        .metric-card.clickable .label::after { content: ' ›'; color: var(--faint); }
         .metric-card .value { font-family: var(--font-mono); font-size: 21px; font-weight: 700; color: var(--primary-ink); margin-top: 6px; font-variant-numeric: tabular-nums; }
         .metric-card .value.red { color: var(--bad); }
         .metric-card .value.blue { color: var(--blue); }
@@ -95,10 +128,44 @@
         .vehicle-row { cursor: pointer; }
         .vehicle-row:hover td { background: rgba(0, 107, 63, .045); }
         .vehicle-row .chev { display: inline-block; font-size: 11px; color: var(--primary-ink); }
+
+        /* Shortage by agent: a donut, each slice opens that agent's vehicles */
+        .donut-wrap { display: flex; gap: 26px; align-items: center; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 16px; }
+        .donut-canvas { position: relative; width: 226px; height: 226px; flex: 0 0 auto; }
+        .donut-canvas svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+        .donut-track { fill: none; stroke: var(--surface); stroke-width: 26; pointer-events: none; }
+        .donut-seg { fill: none; stroke-width: 26; cursor: pointer; transition: stroke-width .16s ease, filter .16s ease; }
+        .donut-seg:hover, .donut-seg:focus-visible { stroke-width: 33; filter: drop-shadow(0 0 7px rgba(180, 35, 24, .45)); outline: none; }
+        .donut-center { position: absolute; inset: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; }
+        .donut-center .label { font-size: 10px; letter-spacing: .7px; text-transform: uppercase; color: var(--faint); font-weight: 700; }
+        .donut-center .value { font-family: var(--font-mono); font-size: 21px; font-weight: 700; color: var(--bad); margin-top: 3px; letter-spacing: -.02em; }
+        .donut-center .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+        .donut-legend { list-style: none; flex: 1 1 280px; min-width: 250px; display: flex; flex-direction: column; gap: 1px; }
+        .donut-legend-row { display: grid; grid-template-columns: 12px 1fr auto auto auto; gap: 9px; align-items: center; padding: 6px 7px; border-radius: 9px; cursor: pointer; font-size: 12.5px; }
+        .donut-legend-row:hover, .donut-legend-row:focus-visible { background: rgba(180, 35, 24, .06); outline: none; }
+        .donut-legend-row .dot { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 6px rgba(180, 35, 24, .35); }
+        .donut-legend-row .name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .donut-legend-row .amount { font-family: var(--font-mono); font-weight: 700; color: var(--bad); }
+        .donut-legend-row .pct { color: var(--muted); font-size: 11.5px; min-width: 40px; text-align: right; }
+        .donut-legend-row .trips { color: var(--faint); font-size: 11px; min-width: 58px; text-align: right; }
+        .donut-foot { width: 100%; display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 12px; color: var(--muted); }
+        .donut-foot b { font-family: var(--font-mono); color: var(--bad); }
+        .donut-note { width: 100%; font-size: 11.5px; line-height: 1.5; color: var(--faint); border-top: 1px dashed var(--border); padding-top: 7px; }
+        .donut-note b { font-family: var(--font-mono); color: var(--muted); }
+        .drill-row { cursor: pointer; }
+        #agentTable tbody tr.drill-row:hover td { background: rgba(180, 35, 24, .05); }
+        #tripModalBody tr[data-source] { cursor: pointer; }
+        #tripModalBody tr[data-source]:hover td { background: rgba(180, 35, 24, .06); }
+        .modal-back { display: none; border: none; background: transparent; color: var(--primary-ink); font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 5px 10px; border-radius: 8px; margin-right: 6px; }
+        .modal-back:hover { background: var(--primary-soft); }
         .hint { font-size: 11.5px; color: var(--faint); font-weight: 500; margin-left: 8px; }
+        .scope-note { font-size: 11.5px; color: var(--faint); margin: -4px 0 12px; }
         .footer { margin-top: 14px; font-size: 11px; color: var(--faint); text-align: center; }
         input[type="date"], input[type="text"] { padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; font-family: inherit; font-size: 13.5px; color: var(--text); background: var(--panel); }
         input[type="text"]:focus, input[type="date"]:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .short-toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; cursor: pointer; user-select: none; }
+        .short-toggle input { accent-color: #b42318; width: 15px; height: 15px; cursor: pointer; }
+        .short-toggle.on { border-color: rgba(180, 35, 24, .4); color: var(--bad); font-weight: 600; }
 
         /* Drill-down pop-up */
         .modal { position: fixed; inset: 0; z-index: 40; display: none; }
@@ -158,63 +225,137 @@
         }
     </div>
 
+    @if (ViewData["VehicleScope"] is string vehicleScope && vehicleScope.Length > 0)
+    {
+        <div class="scope-note">Showing @vehicleScope (VehiclesBasics code) · change <code>BusinessCentral:LoadingVehicleCode</code> in appsettings.json to widen it.</div>
+    }
+
     @if (!printMode)
     {
-        <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-            <input type="date" id="dateFilter" value="@initialDate"
-                   onchange="if(this.value){window.location.href='@basePath/'+this.value;}" />
+        <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;align-items:center;">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);">
+                <label for="dateFrom">From</label>
+                <input type="date" id="dateFrom" value="@rangeFrom" max="@todayStr"
+                       onchange="applyRange()" />
+                <label for="dateTo">To</label>
+                <input type="date" id="dateTo" value="@rangeTo" max="@todayStr"
+                       onchange="applyRange()" />
+            </span>
+            <button type="button" onclick="applyRange()"
+                    style="padding:9px 14px;border-radius:9px;border:1px solid var(--border);background:var(--primary);color:#fff;font-weight:600;font-size:13px;cursor:pointer;">
+                Apply range
+            </button>
             <input type="text" id="tripFilter" placeholder="Search vehicle, fleet, route or trip"
                    style="flex:1;min-width:160px;"
                    oninput="filterRows()" onkeyup="filterRows()" />
+            <label class="short-toggle" id="shortToggleLabel" for="shortOnly">
+                <input type="checkbox" id="shortOnly" onchange="filterRows()" />
+                <span>Only the ones that collected less</span>
+            </label>
         </div>
         <script>
+            function applyRange() {
+                var from = (document.getElementById('dateFrom') || {}).value;
+                var to = (document.getElementById('dateTo') || {}).value;
+                if (!from || !to) return;
+                if (to < from) { var swap = from; from = to; to = swap; }
+                window.location.href = '@basePath/' + from + '..' + to;
+            }
+
             function filterRows() {
                 var q = (document.getElementById('tripFilter') || {}).value || '';
                 q = q.toUpperCase();
+                var shortBox = document.getElementById('shortOnly');
+                var shortOnly = !!(shortBox && shortBox.checked);
+                var label = document.getElementById('shortToggleLabel');
+                if (label) label.classList.toggle('on', shortOnly);
                 ['vehicleTable', 'tripTable'].forEach(function (id) {
                     var table = document.getElementById(id);
-                    if (!table || !table.tBodies.length) return;
+                    if (!table || !table.tBodies.length || !table.tHead) return;
+                    // Find the shortfall column by header text so the filter
+                    // survives columns moving around.
+                    var heads = Array.prototype.map.call(table.tHead.rows[0].cells, function (th) {
+                        return th.textContent.trim().toUpperCase();
+                    });
+                    var iShort = heads.indexOf('NOT COLLECTED');
                     var rows = table.tBodies[0].rows;
                     for (var r = 0; r < rows.length; r++) {
-                        rows[r].style.display =
-                            (!q || rows[r].textContent.toUpperCase().indexOf(q) >= 0) ? '' : 'none';
+                        var textMatch = !q || rows[r].textContent.toUpperCase().indexOf(q) >= 0;
+                        var owesMoney = iShort < 0 ||
+                            (rows[r].cells[iShort] && rows[r].cells[iShort].textContent.trim() !== '-');
+                        rows[r].style.display = (textMatch && (!shortOnly || owesMoney)) ? '' : 'none';
                     }
                 });
             }
 
             // A vehicle row opens its trips in a pop-up.
-            function openTripModal(sourceId, title, subtitle) {
-                var source = document.getElementById(sourceId);
+            var drillStack = [];
+
+            function renderModal() {
+                var current = drillStack[drillStack.length - 1];
                 var body = document.getElementById('tripModalBody');
                 body.innerHTML = '';
-                if (source) {
-                    var table = source.querySelector('table');
-                    if (table) {
-                        body.appendChild(table.cloneNode(true));
-                    } else {
-                        body.innerHTML = '<div class="modal-empty">No trips recorded for this vehicle.</div>';
-                    }
+                var source = current ? document.getElementById(current.source) : null;
+                var table = source ? source.querySelector('table') : null;
+                if (table) {
+                    body.appendChild(table.cloneNode(true));
+                } else {
+                    body.innerHTML = '<div class="modal-empty">Nothing recorded here.</div>';
                 }
-                document.getElementById('tripModalTitle').textContent = title;
-                document.getElementById('tripModalSub').textContent = subtitle;
+                document.getElementById('tripModalTitle').textContent = current ? (current.title || 'Trips') : 'Trips';
+                document.getElementById('tripModalSub').textContent = current ? (current.subtitle || '') : '';
+                document.getElementById('tripModalBack').style.display = drillStack.length > 1 ? 'inline-block' : 'none';
+            }
+
+            function openTripModal(sourceId, title, subtitle) {
+                drillStack.push({ source: sourceId, title: title, subtitle: subtitle });
+                renderModal();
                 document.getElementById('tripModal').classList.add('open');
                 document.body.style.overflow = 'hidden';
             }
 
             function closeTripModal() {
+                drillStack = [];
                 document.getElementById('tripModal').classList.remove('open');
                 document.getElementById('tripModalBody').innerHTML = '';
+                document.getElementById('tripModalBack').style.display = 'none';
                 document.body.style.overflow = '';
             }
 
             document.addEventListener('DOMContentLoaded', function () {
-                document.querySelectorAll('tr.vehicle-row').forEach(function (row) {
+                // Chart slices, legend rows, agent rows, vehicle rows and clickable tiles
+                // all carry data-source.
+                document.querySelectorAll('.donut-seg, .donut-legend-row, .metric-card, #agentTable tbody tr, tr.vehicle-row').forEach(function (row) {
+                    if (!row.getAttribute('data-source')) return;
                     row.addEventListener('click', function () {
                         openTripModal(
                             row.getAttribute('data-source'),
                             row.getAttribute('data-title') || 'Trips',
                             row.getAttribute('data-sub') || '');
                     });
+                    row.addEventListener('keydown', function (e) {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            row.click();
+                        }
+                    });
+                });
+
+                // A row inside the pop-up drills one level deeper (agent → vehicle → trips).
+                document.getElementById('tripModalBody').addEventListener('click', function (e) {
+                    var row = e.target.closest('[data-source]');
+                    if (!row) return;
+                    openTripModal(
+                        row.getAttribute('data-source'),
+                        row.getAttribute('data-title') || 'Trips',
+                        row.getAttribute('data-sub') || '');
+                });
+
+                document.getElementById('tripModalBack').addEventListener('click', function () {
+                    if (drillStack.length > 1) {
+                        drillStack.pop();
+                        renderModal();
+                    }
                 });
                 document.getElementById('tripModalClose').addEventListener('click', closeTripModal);
                 document.getElementById('tripModalBackdrop').addEventListener('click', closeTripModal);
@@ -225,15 +366,348 @@
         </script>
     }
 
+    @{
+        // Tiles that open the list behind their figure.
+        var tileSources = new Dictionary<string, (string Source, string Title, string Sub)>
+        {
+            ["Tracker trips"] = ("tile-tracker", "Tracker trips", "Loads the tracker saw, by vehicle"),
+            ["Over collected"] = ("tile-over", "Over collected", "Trips that took in more than expected"),
+            ["Not collected"] = ("tile-short", "Not collected", "Trips that collected less than expected")
+        };
+    }
     <div class="metrics">
         @foreach (var tile in Model.Tiles)
         {
-            <div class="metric-card">
+            var linksToList = tileSources.TryGetValue(tile.Label, out var tileLink);
+            <div class="metric-card @(linksToList ? "clickable" : "")"
+                 data-source="@(linksToList ? tileLink.Source : string.Empty)"
+                 data-title="@(linksToList ? tileLink.Title : string.Empty)"
+                 data-sub="@(linksToList ? tileLink.Sub : string.Empty)"
+                 role="@(linksToList ? "button" : null)"
+                 tabindex="@(linksToList ? 0 : -1)"
+                 title="@(linksToList ? $"Show {tileLink.Sub.ToLowerInvariant()}" : null)">
                 <div class="label">@tile.Label</div>
                 <div class="value @tile.Css">@tile.Value</div>
             </div>
         }
     </div>
+
+    @* Lists behind the clickable tiles — cloned into the pop-up, so no round trip. *@
+    @{
+        var trackedVehicles = Model.Vehicles
+            .Where(row => row.TrackerTrips > 0)
+            .OrderByDescending(row => row.TrackerTrips)
+            .ThenBy(row => row.Vehicle, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var overTrips = Model.Trips
+            .Select(trip => new
+            {
+                Trip = trip,
+                Gap = TripTargetReport.Collected(trip) - TripTargetReport.TripTarget(trip)
+            })
+            .Where(entry => entry.Gap > 0.005m)
+            .OrderByDescending(entry => entry.Gap)
+            .ToList();
+        var shortTrips = Model.Trips
+            .Where(trip => TripTargetReport.NotCollected(trip) > 0)
+            .OrderByDescending(TripTargetReport.NotCollected)
+            .ToList();
+    }
+    <div class="trip-source" id="tile-tracker">
+        <table>
+            <thead>
+                <tr><th>Vehicle</th><th>Fleet</th><th class="num">Tracker trips</th><th class="num">Booked</th><th class="num">Gap</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var vehicleRow in trackedVehicles)
+                {
+                    <tr>
+                        <td><b>@vehicleRow.Vehicle</b></td>
+                        <td>@vehicleRow.Fleet</td>
+                        <td class="num">@vehicleRow.TrackerTrips</td>
+                        <td class="num">@vehicleRow.Trips</td>
+                        <td class="num @(vehicleRow.TrackerGap > 0 ? "bad" : "muted")">@(vehicleRow.TrackerGap > 0 ? "+" : "")@vehicleRow.TrackerGap</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td>Tracked vehicles</td><td></td>
+                    <td class="num">@trackedVehicles.Sum(row => row.TrackerTrips)</td>
+                    <td class="num">@trackedVehicles.Sum(row => row.Trips)</td>
+                    <td class="num">@trackedVehicles.Sum(row => row.TrackerGap)</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div class="trip-source" id="tile-over">
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th><th>Fleet</th><th class="num">Entry</th><th class="num">Trip</th>
+                    <th>From</th><th>Departure</th>
+                    <th class="num">Expected</th><th class="num">Collected</th><th class="num">Over</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var entry in overTrips)
+                {
+                    var overTrip = entry.Trip;
+                    <tr>
+                        <td><b>@Model.VehicleOf(overTrip)</b></td>
+                        <td>@Model.FleetOf(overTrip)</td>
+                        <td class="num">@WaybillReport.Whole(overTrip, "Weign_Bridge_id")</td>
+                        <td class="num">@WaybillReport.Whole(overTrip, "Trip_No")</td>
+                        <td>@WaybillReport.Value(overTrip, "From", "-")</td>
+                        <td>@WaybillReport.Clock(WaybillReport.Value(overTrip, "From_Time"))</td>
+                        <td class="num">@Money(TripTargetReport.TripTarget(overTrip))</td>
+                        <td class="num">@Money(TripTargetReport.Collected(overTrip))</td>
+                        <td class="num good">@Money(entry.Gap)</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="8">@overTrips.Count trip(s) over collected</td>
+                    <td class="num good">@Money(overTrips.Sum(entry => entry.Gap))</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    <div class="trip-source" id="tile-short">
+        <table>
+            <thead>
+                <tr>
+                    <th>Vehicle</th><th>Fleet</th><th class="num">Entry</th><th class="num">Trip</th>
+                    <th>From</th><th>Departure</th><th>Agent</th>
+                    <th class="num">Expected</th><th class="num">Received</th><th class="num">Shortage</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var shortTrip in shortTrips)
+                {
+                    <tr>
+                        <td><b>@Model.VehicleOf(shortTrip)</b></td>
+                        <td>@Model.FleetOf(shortTrip)</td>
+                        <td class="num">@WaybillReport.Whole(shortTrip, "Weign_Bridge_id")</td>
+                        <td class="num">@WaybillReport.Whole(shortTrip, "Trip_No")</td>
+                        <td>@WaybillReport.Value(shortTrip, "From", "-")</td>
+                        <td>@WaybillReport.Clock(WaybillReport.Value(shortTrip, "From_Time"))</td>
+                        <td class="bad">@TripTargetReport.NotCollectedBy(shortTrip)</td>
+                        <td class="num">@Money(WaybillReport.TripExpected(shortTrip))</td>
+                        <td class="num">@Money(WaybillReport.TripReceived(shortTrip))</td>
+                        <td class="num bad">@Money(TripTargetReport.NotCollected(shortTrip))</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="9">@shortTrips.Count trip(s) short</td>
+                    <td class="num bad">@Money(shortTrips.Sum(TripTargetReport.NotCollected))</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    @if (Model.Agents.Count > 0)
+    {
+        var totalShortage = Model.Agents.Sum(a => a.Shortage);
+        var totalShortTrips = Model.Agents.Sum(a => a.ShortTrips);
+        double circumference = 2 * Math.PI * 70;
+        double arcOffset = 0;
+        string[] donutPalette = ["#ef4444", "#f97316", "#f59e0b", "#e11d48", "#dc2626", "#fb7185", "#b45309", "#f43f5e"];
+
+        <h2 class="section">Shortage by agent<span class="hint">click a slice or a name for the vehicles, then a vehicle for its trips</span></h2>
+        <div class="donut-wrap">
+            <div class="donut-canvas">
+                <svg viewBox="0 0 200 200" role="img" aria-label="Not collected by agent">
+                    <circle class="donut-track" cx="100" cy="100" r="70" />
+                    @for (var i = 0; i < Model.Agents.Count; i++)
+                    {
+                        var agent = Model.Agents[i];
+                        var fraction = totalShortage <= 0 ? 0d : (double)(agent.Shortage / totalShortage);
+                        var arc = fraction * circumference;
+                        var visible = Math.Max(arc - 2.5, 0.6);
+                        var dashArray = $"{visible.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} {Math.Max(circumference - visible, 0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}";
+                        var dashOffset = (-arcOffset).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                        arcOffset += arc;
+                        <circle class="donut-seg" cx="100" cy="100" r="70"
+                                stroke="@donutPalette[i % donutPalette.Length]"
+                                stroke-dasharray="@dashArray"
+                                stroke-dashoffset="@dashOffset"
+                                role="button" tabindex="0"
+                                data-source="agent-@i"
+                                data-title="@agent.Agent · @agent.ShortTrips short trip@(agent.ShortTrips == 1 ? "" : "s")"
+                                data-sub="@Money(agent.Shortage) not collected · worst trip @Money(agent.Worst)">
+                            <title>@agent.Agent · @Money(agent.Shortage) · @agent.ShortTrips trip(s)</title>
+                        </circle>
+                    }
+                </svg>
+                <div class="donut-center">
+                    <span class="label">Not collected</span>
+                    <span class="value">@Money(totalShortage)</span>
+                    <span class="sub">@totalShortTrips trip@(totalShortTrips == 1 ? "" : "s") · @Model.Agents.Count agent@(Model.Agents.Count == 1 ? "" : "s")</span>
+                </div>
+            </div>
+            <ul class="donut-legend">
+                @for (var i = 0; i < Model.Agents.Count; i++)
+                {
+                    var agent = Model.Agents[i];
+                    var pct = totalShortage <= 0 ? 0 : Math.Round((double)(agent.Shortage / totalShortage) * 100, 1);
+                    <li class="donut-legend-row" role="button" tabindex="0"
+                        data-source="agent-@i"
+                        data-title="@agent.Agent · @agent.ShortTrips short trip@(agent.ShortTrips == 1 ? "" : "s")"
+                        data-sub="@Money(agent.Shortage) not collected · worst trip @Money(agent.Worst)"
+                        title="Show the vehicles @agent.Agent left short on">
+                        <span class="dot" style="background:@donutPalette[i % donutPalette.Length]"></span>
+                        <span class="name">@agent.Agent</span>
+                        <span class="amount">@Money(agent.Shortage)</span>
+                        <span class="pct">@pct.ToString("0.#")%</span>
+                        <span class="trips">@agent.ShortTrips trip@(agent.ShortTrips == 1 ? "" : "s")</span>
+                    </li>
+                }
+            </ul>
+            <div class="donut-foot">
+                <span>@totalShortTrips short trip(s) across @Model.Agents.Count agent@(Model.Agents.Count == 1 ? "" : "s")</span>
+                <span>Not collected <b>@Money(totalShortage)</b></span>
+            </div>
+            @{
+                var overCollected = Model.Trips
+                    .Select(trip => TripTargetReport.Collected(trip) - TripTargetReport.TripTarget(trip))
+                    .Where(gap => gap > 0.005m)
+                    .ToList();
+                var overTotal = overCollected.Sum();
+                var dayExpected = Model.Trips.Sum(TripTargetReport.TripTarget);
+                var dayCollected = Model.Trips.Sum(TripTargetReport.Collected);
+            }
+            @if (overCollected.Count > 0)
+            {
+                <div class="donut-note">
+                    Gross shortfall, not netted against the trips that went the other way:
+                    <b>@overCollected.Count trip(s) over collected @Money(overTotal)</b>.
+                    Whole day: expected <b>@Money(dayExpected)</b>, collected <b>@Money(dayCollected)</b>.
+                </div>
+            }
+        </div>
+
+        @* Hidden drill-down sources: per agent a vehicle list, then per vehicle its short
+           trips. The pop-up clones them, so no round trip is needed. *@
+        for (var a = 0; a < Model.Agents.Count; a++)
+        {
+            var agent = Model.Agents[a];
+            <div class="trip-source" id="agent-@a">
+                <table>
+                    <thead>
+                        <tr><th>Vehicle</th><th>Fleet</th><th class="num">Short trips</th><th class="num">Not collected</th></tr>
+                    </thead>
+                    <tbody>
+                        @for (var v = 0; v < agent.Vehicles.Count; v++)
+                        {
+                            var agentVehicle = agent.Vehicles[v];
+                            <tr class="drill-row" role="button" tabindex="0"
+                                data-source="agent-@(a)-v@(v)"
+                                data-title="@agent.Agent · @agentVehicle.Vehicle"
+                                data-sub="Fleet @agentVehicle.Fleet · @agentVehicle.ShortTrips short trip(s) · @Money(agentVehicle.Shortage) not collected"
+                                title="Show the trips @agent.Agent left short on @agentVehicle.Vehicle">
+                                <td><b>@agentVehicle.Vehicle</b></td>
+                                <td>@agentVehicle.Fleet</td>
+                                <td class="num">@agentVehicle.ShortTrips</td>
+                                <td class="num bad">@Money(agentVehicle.Shortage)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td>All vehicles</td><td></td>
+                            <td class="num">@agent.ShortTrips</td>
+                            <td class="num bad">@Money(agent.Shortage)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            @for (var v = 0; v < agent.Vehicles.Count; v++)
+            {
+                var agentVehicle = agent.Vehicles[v];
+                var vehicleShortTrips = Model.ShortTripsFor(agent.Agent, agentVehicle.Vehicle);
+                <div class="trip-source" id="agent-@(a)-v@(v)">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th><th>Fleet</th><th class="num">Entry</th><th class="num">Trip</th>
+                                <th>From</th><th>Route</th><th>Departure</th>
+                                <th class="num">Expected</th><th class="num">Received</th><th class="num">Shortage</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var shortTrip in vehicleShortTrips)
+                            {
+                                var shortEntry = WaybillReport.Whole(shortTrip, "Weign_Bridge_id");
+                                var shortInfo = Model.Entries.TryGetValue(shortEntry, out var found) ? found : null;
+                                var shortRoute = WaybillReport.Value(shortTrip, "From", "-");
+                                var shortDescription = WaybillReport.Value(shortTrip, "Description", string.Empty);
+                                <tr>
+                                    <td>@(shortInfo?.Date ?? "-")</td>
+                                    <td>@(shortInfo?.Fleet ?? "-")</td>
+                                    <td class="num">@shortEntry</td>
+                                    <td class="num">@WaybillReport.Whole(shortTrip, "Trip_No")</td>
+                                    <td>@shortRoute</td>
+                                    <td>@(string.IsNullOrWhiteSpace(shortDescription) || shortDescription.Equals(shortRoute, StringComparison.OrdinalIgnoreCase) ? "-" : shortDescription)</td>
+                                    <td>@WaybillReport.Clock(WaybillReport.Value(shortTrip, "From_Time"))</td>
+                                    <td class="num">@Money(WaybillReport.TripExpected(shortTrip))</td>
+                                    <td class="num">@Money(WaybillReport.TripReceived(shortTrip))</td>
+                                    <td class="num bad">@Money(TripTargetReport.NotCollected(shortTrip))</td>
+                                    <td>@WaybillReport.TripStatus(shortTrip)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    }
+
+    @if (Model.Agents.Count > 0)
+    {
+        <h2 class="section">Who did not collect (@Model.Agents.Count agent@(Model.Agents.Count == 1 ? "" : "s"))</h2>
+        <div class="table-wrap">
+            <table id="agentTable">
+                <thead>
+                    <tr>
+                        <th>Agent</th>
+                        <th class="num">Short trips</th>
+                        <th class="num">Not collected</th>
+                        <th class="num">Worst trip</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var a = 0; a < Model.Agents.Count; a++)
+                    {
+                        var agent = Model.Agents[a];
+                        <tr class="drill-row" role="button" tabindex="0"
+                            data-source="agent-@a"
+                            data-title="@agent.Agent · @agent.ShortTrips short trip@(agent.ShortTrips == 1 ? "" : "s")"
+                            data-sub="@Money(agent.Shortage) not collected · worst trip @Money(agent.Worst)"
+                            title="Show the vehicles @agent.Agent left short on">
+                            <td><b>@agent.Agent</b></td>
+                            <td class="num">@agent.ShortTrips</td>
+                            <td class="num bad">@Money(agent.Shortage)</td>
+                            <td class="num muted">@Money(agent.Worst)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>All agents</td>
+                        <td class="num">@Model.Agents.Sum(a => a.ShortTrips)</td>
+                        <td class="num bad">@Money(Model.Agents.Sum(a => a.Shortage))</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
 
     <h2 class="section">By vehicle (@Model.Vehicles.Count)@(printMode ? "" : " — click a row for its trips")</h2>
     <div class="table-wrap">
@@ -241,9 +715,10 @@
             <thead>
                 <tr>
                     <th></th><th>Date</th><th>Vehicle</th><th>Fleet</th><th>From</th><th>Capacity</th>
-                    <th class="num">Trips</th><th class="num">Pax</th>
+                    <th class="num">Trips</th><th class="num">Tracker</th><th class="num">Gap</th><th class="num">Pax</th>
                     <th class="num">Trip Target</th><th class="num">Collected</th>
                     <th class="num">vs Target</th>
+                    <th class="num">Not collected</th>
                     <th class="num">Route Target</th><th class="num">vs Route Target</th>
                 </tr>
             </thead>
@@ -266,10 +741,13 @@
                         <td>@(string.IsNullOrWhiteSpace(vehicle.Routes) ? "-" : vehicle.Routes)</td>
                         <td>@(string.IsNullOrWhiteSpace(vehicle.Capacity) ? "-" : vehicle.Capacity)</td>
                         <td class="num">@vehicle.Trips</td>
+                        <td class="num">@(vehicle.TrackerTrips > 0 ? vehicle.TrackerTrips.ToString("N0") : "-")</td>
+                        <td class="num @(vehicle.TrackerGap > 0 ? "bad" : "muted")">@(vehicle.TrackerTrips > 0 || vehicle.Trips > 0 ? (vehicle.TrackerGap > 0 ? "+" : "") + vehicle.TrackerGap.ToString("N0") : "-")</td>
                         <td class="num">@vehicle.Passengers.ToString("N0")</td>
                         <td class="num">@Money(vehicle.TripTarget)</td>
                         <td class="num" style="font-weight:700;">@Money(vehicle.Collected)</td>
                         <td class="num @VarianceCss(vsTarget)">@Signed(vsTarget)</td>
+                        <td class="num @(vehicle.NotCollected > 0 ? "bad" : "muted")">@(vehicle.NotCollected > 0 ? Money(vehicle.NotCollected) : "-")</td>
                         <td class="num">@(vehicle.RuleTarget > 0 ? Money(vehicle.RuleTarget) : "-")</td>
                         <td class="num @(vehicle.TripsWithRouteTarget == 0 ? "muted" : VarianceCss(vsRoute))">
                             @(vehicle.TripsWithRouteTarget == 0 ? "-" : Signed(vsRoute))
@@ -294,6 +772,7 @@
                             <th class="num">Entry</th><th class="num">Trip</th><th>From</th><th>Route</th>
                             <th>Departure</th><th>Arrival</th><th class="num">Pax</th><th class="num">Fare</th>
                             <th class="num">Trip Target</th><th class="num">Collected</th><th class="num">vs Target</th>
+                            <th class="num">Not collected</th><th>Agent</th>
                             <th class="num">Route Target</th><th class="num">vs Route Target</th>
                             <th class="num">Stored</th><th>Status</th>
                         </tr>
@@ -320,6 +799,11 @@
                                 <td class="num">@Money(target)</td>
                                 <td class="num" style="font-weight:700;">@Money(collected)</td>
                                 <td class="num @VarianceCss(collected - target)">@Signed(collected - target)</td>
+                                @{
+                                    var tripShort = TripTargetReport.NotCollected(trip);
+                                }
+                                <td class="num @(tripShort > 0 ? "bad" : "muted")">@(tripShort > 0 ? Money(tripShort) : "-")</td>
+                                <td class="@(tripShort > 0 ? "bad" : "muted")">@(tripShort > 0 ? TripTargetReport.NotCollectedBy(trip) : "-")</td>
                                 <td class="num">@(ruleTarget > 0 ? Money(ruleTarget) : "-")</td>
                                 <td class="num @(ruleTarget > 0 ? VarianceCss(collected - ruleTarget) : "muted")">
                                     @(ruleTarget > 0 ? Signed(collected - ruleTarget) : "-")
@@ -342,7 +826,10 @@
                     <h3 id="tripModalTitle">Trips</h3>
                     <div class="modal-sub" id="tripModalSub"></div>
                 </div>
-                <button type="button" class="modal-close" id="tripModalClose" aria-label="Close">&times;</button>
+                <div>
+                    <button type="button" class="modal-back" id="tripModalBack">&#8592; Back</button>
+                    <button type="button" class="modal-close" id="tripModalClose" aria-label="Close">&times;</button>
+                </div>
             </div>
             <div class="modal-body" id="tripModalBody"></div>
         </div>
@@ -357,6 +844,7 @@
                     <th>From</th><th>Route</th><th>Departure</th><th>Arrival</th>
                     <th class="num">Pax</th><th class="num">Fare</th>
                     <th class="num">Trip Target</th><th class="num">Collected</th><th class="num">vs Target</th>
+                    <th class="num">Not collected</th><th>Agent</th>
                     <th class="num">Route Target</th><th class="num">vs Route Target</th>
                     <th class="num">Stored</th><th>Status</th>
                 </tr>
@@ -389,6 +877,11 @@
                         <td class="num">@Money(target)</td>
                         <td class="num" style="font-weight:700;">@Money(collected)</td>
                         <td class="num @VarianceCss(collected - target)">@Signed(collected - target)</td>
+                        @{
+                            var tripShort = TripTargetReport.NotCollected(trip);
+                        }
+                        <td class="num @(tripShort > 0 ? "bad" : "muted")">@(tripShort > 0 ? Money(tripShort) : "-")</td>
+                        <td class="@(tripShort > 0 ? "bad" : "muted")">@(tripShort > 0 ? TripTargetReport.NotCollectedBy(trip) : "-")</td>
                         <td class="num">@(ruleTarget > 0 ? Money(ruleTarget) : "-")</td>
                         <td class="num @(ruleTarget > 0 ? VarianceCss(collected - ruleTarget) : "muted")">
                             @(ruleTarget > 0 ? Signed(collected - ruleTarget) : "-")
@@ -406,6 +899,8 @@
                     <td class="num">@Money(Model.Trips.Sum(TripTargetReport.TripTarget))</td>
                     <td class="num">@Money(Model.Trips.Sum(TripTargetReport.Collected))</td>
                     <td class="num">@Signed(Model.Trips.Sum(TripTargetReport.Collected) - Model.Trips.Sum(TripTargetReport.TripTarget))</td>
+                    <td class="num bad">@Money(Model.Trips.Sum(TripTargetReport.NotCollected))</td>
+                    <td></td>
                     <td class="num">@Money(Model.Trips.Sum(Model.RuleTarget))</td>
                     <td class="num">@Signed(Model.Trips.Where(t => Model.RuleTarget(t) > 0).Sum(TripTargetReport.Collected) - Model.Trips.Sum(Model.RuleTarget))</td>
                     <td class="num muted">@Money(Model.Trips.Sum(TripTargetReport.RouteTarget))</td>
@@ -416,7 +911,7 @@
     </div>
 
     <div class="footer">
-        Retrieved @retrievedAt.ToString("dd MMM yyyy HH:mm") · Trip Target = passengers × fare · Collected = Amount Received (M-Pesa + cash when not recorded) · Route Target = BC Route Targets for the trip's route and the vehicle's capacity · Stored = the To n From Target written on the trip
+        Retrieved @retrievedAt.ToString("dd MMM yyyy HH:mm") · Trip Target = passengers × fare + M-Pesa money that maps to no seat (the trip's expected money) · Collected = Amount Received (M-Pesa + cash when not recorded) · Not collected = expected less received, closed trips only · Route Target = BC Route Targets for the trip's route and the vehicle's capacity · Stored = the To n From Target written on the trip
     </div>
 </body>
 </html>

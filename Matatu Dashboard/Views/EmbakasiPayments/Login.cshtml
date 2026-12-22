@@ -1,0 +1,37 @@
+@model Matatu_Dashboard.Models.EmbakasiLoginViewModel
+@{
+    Layout = "_PaymentsLayout";
+    var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
+    var paymentsBase = pathBase + "/embakasi/payments";
+}
+
+<div class="loginwrap">
+    <div class="fxcard">
+        <div class="fxhead">
+            <span class="fxtitle">Sign in</span>
+            <span class="fxsub">Use your Business Central credentials</span>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+        {
+            <div class="flash err" style="margin:0 0 14px">@Model.ErrorMessage</div>
+        }
+
+        <form class="frm" method="post" action="@paymentsBase/Login">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
+            <label>
+                User name
+                <input name="UserName" value="@Model.UserName" autocomplete="username" autofocus required spellcheck="false" />
+            </label>
+            <label>
+                Password
+                <input name="Password" type="password" autocomplete="current-password" required />
+            </label>
+            <div class="actions">
+                <button type="submit" class="fxbtn primary">Sign in</button>
+                <span class="hint">Use your Business Central (Windows) user name and password, e.g. <code>NS3164514\MBRANCH</code></span>
+            </div>
+        </form>
+    </div>
+</div>

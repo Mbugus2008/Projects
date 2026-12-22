@@ -14,9 +14,8 @@ public class BusinessCentralDashboardViewModel
     public LoadingTripsViewModel? Loading { get; set; }
 
     /// <summary>
-    /// Rolling seven-day flow by transaction type for the strip at the top of the board. It is
-    /// deliberately independent of <see cref="SelectedRange"/> so the same window is always
-    /// comparable, and it carries the previous seven days so each stream can show movement.
+    /// Rolling seven-day flow by transaction type for the masthead trend. It is deliberately
+    /// independent of <see cref="SelectedRange"/> so the same window is always comparable.
     /// </summary>
     public TypeFlowViewModel? Flow { get; set; }
 }

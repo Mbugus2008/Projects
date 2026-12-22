@@ -6,11 +6,53 @@
     var selectedRange = (ViewData["SelectedRange"] as string) ?? "today";
     var todayStr = DateTime.Today.ToString("yyyy-MM-dd");
     var yesterdayStr = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
-    // Show selected date in the date picker (only for specific date ranges)
-    var initialDate = DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
-        System.Globalization.DateTimeStyles.None, out var parsedDate)
-        ? parsedDate.ToString("yyyy-MM-dd")
-        : todayStr;
+
+    // The picker works on an inclusive from/to window. Named ranges resolve to the same days the
+    // service filters on, so the two boxes always show the period the figures belong to;
+    // "yyyy-MM-dd..yyyy-MM-dd" in the URL is exactly what the boxes write back.
+    DateTime RangeDate(string? text, DateTime fallback) =>
+        DateTime.TryParseExact(text ?? string.Empty, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var parsed)
+            ? parsed.Date
+            : fallback;
+
+    var rangeFrom = DateTime.Today;
+    var rangeTo = DateTime.Today;
+    var spanParts = selectedRange.Split("..");
+    if (spanParts.Length == 2)
+    {
+        rangeFrom = RangeDate(spanParts[0], DateTime.Today);
+        rangeTo = RangeDate(spanParts[1], rangeFrom);
+    }
+    else
+    {
+        switch (selectedRange)
+        {
+            case "yesterday":
+                rangeFrom = rangeTo = DateTime.Today.AddDays(-1);
+                break;
+            case "week":
+                rangeFrom = DateTime.Today.AddDays(-(((int)DateTime.Today.DayOfWeek + 6) % 7));
+                break;
+            case "month":
+                rangeFrom = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                break;
+            default:
+                rangeFrom = rangeTo = RangeDate(selectedRange, DateTime.Today);
+                break;
+        }
+    }
+
+    var rangeLabel = selectedRange switch
+    {
+        "today" => "today",
+        "yesterday" => "yesterday",
+        "week" => "this week",
+        "month" => "this month",
+        _ => rangeFrom == rangeTo
+            ? rangeFrom.ToString("dd MMM yyyy")
+            : $"{rangeFrom:dd MMM} - {rangeTo:dd MMM yyyy}"
+    };
     var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
     var summaryBasePath = string.IsNullOrWhiteSpace(pathBase) ? "/fuelsummary" : $"{pathBase}/fuelsummary";
     var retrievedAt = (DateTime?)ViewData["RetrievedAt"] ?? DateTime.Now;
@@ -94,6 +136,15 @@
         .table-wrap table { min-width: 900px; }
         input[type="date"], input[type="text"] { padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; font-family: inherit; font-size: 13.5px; color: var(--text); background: var(--panel); }
         input[type="text"]:focus, input[type="date"]:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+        /* Date range: from / to / apply, sized so the two boxes read as one control. */
+        .range-pick { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+        .range-pick span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--faint); }
+        .range-pick input[type="date"] { border: none; padding: 5px 4px; width: 132px; background: transparent; font-size: 13px; }
+        .range-pick input[type="date"]:focus { outline: none; }
+        .range-pick .sep { color: var(--faint); font-size: 12px; }
+        .range-apply { padding: 8px 14px; border-radius: 9px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+        .range-apply:hover { background: var(--primary-ink); }
         @@media (max-width: 640px) {
             body { padding: 12px; }
             .header { flex-direction: column; align-items: flex-start; }
@@ -146,8 +197,14 @@
     @if (!printMode)
     {
         <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-            <input type="date" id="dateFilter" value="@initialDate"
-                   onchange="if(this.value){window.location.href='@summaryBasePath/'+this.value;}" />
+            <div class="range-pick">
+                <span>From</span>
+                <input type="date" id="rangeFrom" value="@rangeFrom.ToString("yyyy-MM-dd")" max="@todayStr" onkeydown="rangeKey(event)" />
+                <span class="sep">→</span>
+                <span>To</span>
+                <input type="date" id="rangeTo" value="@rangeTo.ToString("yyyy-MM-dd")" max="@todayStr" onkeydown="rangeKey(event)" />
+            </div>
+            <button type="button" class="range-apply" onclick="applyRange()">Apply</button>
             <input type="text" id="vehicleFilter" placeholder="Search vehicle, fleet, type or crew"
                    style="flex:1;min-width:160px;"
                    oninput="filterVehicles()" onkeyup="filterVehicles()" />
@@ -155,6 +212,21 @@
     }
 
     <script>
+        // Both boxes are inclusive; picking the same day twice gives that one day, which is the
+        // same shape the service already understands ("yyyy-MM-dd" or "yyyy-MM-dd..yyyy-MM-dd").
+        function applyRange() {
+            var from = document.getElementById('rangeFrom').value;
+            var to = document.getElementById('rangeTo').value;
+            if (!from && !to) return;
+            if (!from) from = to;
+            if (!to) to = from;
+            if (from > to) { var swap = from; from = to; to = swap; }
+            window.location.href = '@summaryBasePath/' + (from === to ? from : from + '..' + to);
+        }
+
+        function rangeKey(event) {
+            if (event.key === 'Enter') { event.preventDefault(); applyRange(); }
+        }
         function filterVehicles() {
             var q = document.getElementById('vehicleFilter').value.toUpperCase();
             var table = document.getElementById('depotTable');
@@ -274,7 +346,7 @@
     }
 
     <div class="footer">
-        @report.Rows.Count depot records · Retrieved @retrievedAt.ToString("HH:mm:ss") · @selectedRange
+        @report.Rows.Count depot records · Retrieved @retrievedAt.ToString("HH:mm:ss") · @rangeLabel
     </div>
 
     @if (printMode)

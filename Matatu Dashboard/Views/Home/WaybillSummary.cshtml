@@ -5,10 +5,15 @@
     var selectedRange = (ViewData["SelectedRange"] as string) ?? "today";
     var todayStr = DateTime.Today.ToString("yyyy-MM-dd");
     var yesterdayStr = DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd");
-    var initialDate = DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
-        System.Globalization.DateTimeStyles.None, out var parsedDate)
-        ? parsedDate.ToString("yyyy-MM-dd")
-        : todayStr;
+
+    // The picker shows the day on screen: a picked date as-is, yesterday's date for the
+    // yesterday tab, otherwise today.
+    var initialDate = selectedRange == "yesterday"
+        ? yesterdayStr
+        : DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null,
+            System.Globalization.DateTimeStyles.None, out var parsedDate)
+            ? parsedDate.ToString("yyyy-MM-dd")
+            : todayStr;
     var printMode = (ViewData["PrintMode"] as bool?) ?? false;
     var pathBase = Context.Request.PathBase.HasValue ? Context.Request.PathBase.Value! : string.Empty;
     var basePath = string.IsNullOrWhiteSpace(pathBase) ? "/waybillsummary" : $"{pathBase}/waybillsummary";
@@ -152,7 +157,7 @@
     @if (!printMode)
     {
         <div class="controls" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-            <input type="date" id="dateFilter" value="@initialDate"
+            <input type="date" id="dateFilter" value="@initialDate" max="@todayStr"
                    onchange="if(this.value){window.location.href='@basePath/'+this.value;}" />
             <input type="text" id="wbFilter" placeholder="Search vehicle, fleet, origin, destination or crew"
                    style="flex:1;min-width:160px;"
@@ -287,6 +292,8 @@
                                         <th>Departure</th><th>Arrival</th><th class="num">Pax</th>
                                         <th class="num">Fare</th><th class="num">Total</th><th>Received</th>
                                         <th class="num">M-Pesa</th><th class="num">Cash</th>
+                                        <th class="num" title="Fare x pax plus M-Pesa money that maps to no seat, less what was handed in">Shortage</th>
+                                        <th title="The agent who closed the trip - the one who did not hand in the full amount">Agent</th>
                                         <th>Status</th><th>Closed By</th><th>Started By</th><th>Comments</th>
                                     </tr>
                                 </thead>
@@ -295,6 +302,13 @@
                                     {
                                         var status = WaybillReport.TripStatus(trip);
                                         var closedBy = WaybillReport.Value(trip, "Closed_by", "-");
+                                        var tripExpected = WaybillReport.TripExpected(trip);
+                                        var tripReceived = WaybillReport.TripReceived(trip);
+                                        var tripShortage = WaybillReport.TripShortage(trip);
+                                        var shortBy = tripShortage > 0 ? WaybillReport.ShortageAgent(trip) : "-";
+                                        var shortTitle = tripShortage > 0
+                                            ? $"Expected {Money(tripExpected)}, received {Money(tripReceived)} — short {Money(tripShortage)}"
+                                            : string.Empty;
                                         <tr>
                                             <td class="num">@WaybillReport.Whole(trip, "Trip_No")</td>
                                             <td>@WaybillReport.Value(trip, "From", "-")</td>
@@ -307,6 +321,8 @@
                                             <td>@WaybillReport.Value(trip, "Amount_Received", "-")</td>
                                             <td class="num">@Amount(WaybillReport.Number(trip, "Mpesa_Amount"))</td>
                                             <td class="num">@Amount(WaybillReport.Number(trip, "Cash_amount"))</td>
+                                            <td class="num @(tripShortage > 0 ? "open" : "muted")" title="@shortTitle">@Amount(tripShortage)</td>
+                                            <td class="@(tripShortage > 0 ? "open" : "muted")" title="@shortTitle">@shortBy</td>
                                             <td class="@(status == "Open" ? "open" : "closed")">@status</td>
                                             <td class="@(closedBy == "-" ? "muted" : "closed")">@closedBy</td>
                                             <td>@WaybillReport.Value(trip, "Started_By", "-")</td>

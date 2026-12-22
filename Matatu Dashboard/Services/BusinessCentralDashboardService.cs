@@ -594,7 +594,7 @@ public sealed class BusinessCentralDashboardService
     }
 
     /// <summary>Letters and digits only, upper-cased: "KBV 283R" and "KBV283R" match.</summary>
-    private static string PlateKey(string? value)
+    internal static string PlateKey(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;
         var buffer = new System.Text.StringBuilder(value.Length);
@@ -698,10 +698,17 @@ public sealed class BusinessCentralDashboardService
     }
 
     /// <summary>The fleet the loading screens are scoped to, plus a label for the page subtitle.</summary>
-    private sealed record LoadingVehicleScope(HashSet<string> Plates, string Label, string Code)
+    public sealed record LoadingVehicleScope(HashSet<string> Plates, string Label, string Code)
     {
         public string Description => Label.Length > 0 ? $"{Label} vehicles only" : $"vehicles with code {Code} only";
     }
+
+    /// <summary>
+    /// The company scope every report can share: the plates of VehiclesBasics rows whose
+    /// Code matches <c>BusinessCentral:LoadingVehicleCode</c>. Null means no filter.
+    /// </summary>
+    public Task<LoadingVehicleScope?> GetVehicleScopeAsync(CancellationToken cancellationToken = default)
+        => GetLoadingVehicleScopeAsync(cancellationToken);
 
     /// <summary>
     /// Minutes past midnight of a "HH:mm" clock, so tracker loads and waybill trips can be
@@ -810,6 +817,8 @@ public sealed class BusinessCentralDashboardService
             "month" => $"Loading activity {start:dd MMM} - {end:dd MMM yyyy}",
             _ when DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
                 => $"Loading activity on {start:dd MMM yyyy}",
+            _ when TryParseExplicitRange(selectedRange, out _, out _)
+                => $"Loading activity {start:dd MMM} - {end.AddDays(-1):dd MMM yyyy}",
             _ => $"Loading activity today ({start:dd MMM yyyy})"
         };
     }
@@ -820,6 +829,11 @@ public sealed class BusinessCentralDashboardService
         if (DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var specificDate))
         {
             return (specificDate.Date, specificDate.Date.AddDays(1));
+        }
+
+        if (TryParseExplicitRange(selectedRange, out var spanStart, out var spanEnd))
+        {
+            return (spanStart, spanEnd.AddDays(1));
         }
 
         var today = DateTime.Today;
@@ -2492,6 +2506,8 @@ public sealed class BusinessCentralDashboardService
             "yesterday" => $"Filtered to yesterday ({range.Value.Start:dd MMM yyyy})",
             "week" => $"Filtered to this week ({range.Value.Start:dd MMM} - {range.Value.End:dd MMM})",
             "month" => $"Filtered to this month ({range.Value.Start:dd MMM} - {range.Value.End:dd MMM})",
+            _ when TryParseExplicitRange(selectedRange, out _, out _)
+                => $"Filtered to {range.Value.Start:dd MMM} - {range.Value.End:dd MMM yyyy}",
             _ => $"Filtered to today ({range.Value.Start:dd MMM yyyy})"
         };
     }
@@ -2507,6 +2523,12 @@ public sealed class BusinessCentralDashboardService
         if (DateTime.TryParseExact(selectedRange, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var specificDate))
         {
             return (specificDate, specificDate);
+        }
+
+        // Handle an explicit from..to span
+        if (TryParseExplicitRange(selectedRange, out var spanStart, out var spanEnd))
+        {
+            return (spanStart, spanEnd);
         }
 
         var today = DateTime.Today;
@@ -2532,6 +2554,11 @@ public sealed class BusinessCentralDashboardService
         {
             return trimmed;
         }
+        // Allow an explicit span: yyyy-MM-dd..yyyy-MM-dd
+        if (TryParseExplicitRange(trimmed, out _, out _))
+        {
+            return trimmed;
+        }
         return trimmed.ToLowerInvariant() switch
         {
             "yesterday" => "yesterday",
@@ -2539,6 +2566,28 @@ public sealed class BusinessCentralDashboardService
             "month" => "month",
             _ => "today"
         };
+    }
+
+    /// <summary>
+    /// "yyyy-MM-dd..yyyy-MM-dd" - an inclusive span picked on screen. Returned swapped dates in
+    /// order, so a visitor who picks them backwards still gets a sensible window.
+    /// </summary>
+    private static bool TryParseExplicitRange(string? selectedRange, out DateTime start, out DateTime end)
+    {
+        start = default;
+        end = default;
+
+        var text = (selectedRange ?? string.Empty).Trim();
+        var split = text.IndexOf("..", StringComparison.Ordinal);
+        if (split <= 0 || split + 2 >= text.Length) return false;
+
+        if (!DateTime.TryParseExact(text[..split], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from)) return false;
+        if (!DateTime.TryParseExact(text[(split + 2)..], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var to)) return false;
+
+        if (to < from) (from, to) = (to, from);
+        start = from.Date;
+        end = to.Date;
+        return true;
     }
 
     private static string FormatMetricLabel(string fieldName)

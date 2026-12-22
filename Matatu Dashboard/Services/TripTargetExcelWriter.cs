@@ -11,14 +11,14 @@ public static class TripTargetExcelWriter
     private const int MinWidth = 10;
 
     public static byte[] Build(TripTargetReport report)
-        => XlsxWriter.Create([VehicleSheet(report), TripSheet(report)]);
+        => XlsxWriter.Create([VehicleSheet(report), TripSheet(report), AgentSheet(report)]);
 
     private static XlsxSheet VehicleSheet(TripTargetReport report)
     {
         string[] columns =
         [
-            "Date", "Vehicle", "Fleet", "From", "Capacity", "Trips", "Passengers",
-            "Trip Target", "Collected", "Variance",
+            "Date", "Vehicle", "Fleet", "From", "Capacity", "Trips", "Tracker Trips", "Tracker Gap", "Passengers",
+            "Trip Target", "Collected", "Variance", "Not collected",
             "Route Target", "vs Route Target"
         ];
 
@@ -48,10 +48,13 @@ public static class TripTargetExcelWriter
                 XlsxCell.OfText(vehicle.Routes),
                 XlsxCell.OfText(vehicle.Capacity),
                 XlsxCell.OfNumber(vehicle.Trips),
+                XlsxCell.OfNumber(vehicle.TrackerTrips),
+                XlsxCell.OfNumber(vehicle.TrackerGap),
                 XlsxCell.OfNumber(vehicle.Passengers),
                 XlsxCell.OfNumber(vehicle.TripTarget, XlsxStyle.Money),
                 XlsxCell.OfNumber(vehicle.Collected, XlsxStyle.Money),
                 XlsxCell.OfNumber(vehicle.Collected - vehicle.TripTarget, XlsxStyle.Money),
+                XlsxCell.OfNumber(vehicle.NotCollected, XlsxStyle.Money),
                 XlsxCell.OfNumber(vehicle.RuleTarget, XlsxStyle.Money),
                 XlsxCell.OfNumber(
                     vehicle.TripsWithRouteTarget == 0 ? 0 : vehicle.Collected - vehicle.RuleTarget,
@@ -76,7 +79,7 @@ public static class TripTargetExcelWriter
         [
             "Date", "Vehicle", "Fleet", "Capacity", "Entry", "Trip", "From", "Description",
             "Departure", "Arrival", "Pax", "Fare", "Trip Target", "Collected",
-            "Variance", "Route Target", "vs Route Target", "Stored Target", "Status"
+            "Variance", "Not collected", "Short by", "Route Target", "vs Route Target", "Stored Target", "Status"
         ];
 
         var rows = new List<List<XlsxCell>>
@@ -112,6 +115,8 @@ public static class TripTargetExcelWriter
                 XlsxCell.OfNumber(target, XlsxStyle.Money),
                 XlsxCell.OfNumber(collected, XlsxStyle.Money),
                 XlsxCell.OfNumber(collected - target, XlsxStyle.Money),
+                XlsxCell.OfNumber(WaybillReport.TripShortage(trip), XlsxStyle.Money),
+                XlsxCell.OfText(WaybillReport.TripShortage(trip) > 0 ? WaybillReport.ShortageAgent(trip) : "-"),
                 XlsxCell.OfText(ruleTarget > 0 ? ruleTarget.ToString("N0") : "-"),
                 XlsxCell.OfText(ruleTarget > 0 ? (collected - ruleTarget).ToString("N0") : "-"),
                 XlsxCell.OfText(storedTarget > 0 ? storedTarget.ToString("N0") : "-"),
@@ -122,6 +127,49 @@ public static class TripTargetExcelWriter
         return new XlsxSheet
         {
             Name = "Trips",
+            Rows = rows,
+            ColumnWidths = columns
+                .Select(c => Math.Clamp(Math.Max(c.Length, 6) + 2.0, MinWidth, MaxWidth))
+                .ToArray(),
+            FreezeRows = 1
+        };
+    }
+
+    /// <summary>Who did not collect: one row per agent with the money still missing.</summary>
+    private static XlsxSheet AgentSheet(TripTargetReport report)
+    {
+        string[] columns = ["Agent", "Short trips", "Not collected", "Worst trip"];
+
+        var rows = new List<List<XlsxCell>>
+        {
+            columns.Select(c => XlsxCell.OfText(c, XlsxStyle.Bold)).ToList()
+        };
+
+        foreach (var agent in report.Agents)
+        {
+            rows.Add(
+            [
+                XlsxCell.OfText(agent.Agent),
+                XlsxCell.OfNumber(agent.ShortTrips),
+                XlsxCell.OfNumber(agent.Shortage, XlsxStyle.Money),
+                XlsxCell.OfNumber(agent.Worst, XlsxStyle.Money)
+            ]);
+        }
+
+        if (report.Agents.Count > 1)
+        {
+            rows.Add(
+            [
+                XlsxCell.OfText("All agents", XlsxStyle.Bold),
+                XlsxCell.OfNumber(report.Agents.Sum(a => a.ShortTrips), XlsxStyle.Bold),
+                XlsxCell.OfNumber(report.Agents.Sum(a => a.Shortage), XlsxStyle.BoldMoney),
+                XlsxCell.Empty()
+            ]);
+        }
+
+        return new XlsxSheet
+        {
+            Name = "Not collected",
             Rows = rows,
             ColumnWidths = columns
                 .Select(c => Math.Clamp(Math.Max(c.Length, 6) + 2.0, MinWidth, MaxWidth))

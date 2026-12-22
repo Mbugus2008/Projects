@@ -28,6 +28,9 @@
     var refreshUrl = Model.IsCustomRange
         ? $"{baseUrl}?from={fromValue}&to={toValue}{vehQueryAmp}"
         : $"{baseUrl}/{selected}{vehQuery}";
+    var csvUrl = Model.IsCustomRange
+        ? $"{baseUrl}/daily.csv?from={fromValue}&to={toValue}{vehQueryAmp}"
+        : $"{baseUrl}/daily.csv?range={selected}{vehQueryAmp}";
     var lastDay = Model.RangeEnd.AddDays(-1).Date;
     var periodText = Model.RangeStart.Date == lastDay
         ? Model.RangeStart.ToString("dd MMM yyyy")
@@ -178,6 +181,27 @@
         .covwrap b { min-width: 34px; text-align: right; color: #EAF4FF; font-size: 11.5px; }
         .fxnote { position: relative; margin-top: 7px; font-size: 11px; color: #7FA3D0; }
 
+        /* ---- daily collections by vehicle ---- */
+        #dailyScroll { position: relative; overflow: auto; max-height: 440px; margin-top: 2px; padding-right: 2px; }
+        .dtbl { min-width: 720px; display: flex; flex-direction: column; gap: 3px; }
+        .drow {
+            display: grid; grid-template-columns: 92px 96px repeat(6, minmax(78px, 1fr)); align-items: center; gap: 8px;
+            padding: 6px 9px; border-radius: 8px; font-size: 12.5px; color: #CFE2FA; font-variant-numeric: tabular-nums;
+        }
+        .drow > span { text-align: right; }
+        .drow > span:nth-child(1), .drow > span:nth-child(2) { text-align: left; }
+        .drow.dhdr {
+            position: sticky; top: 0; z-index: 2; background: #07182B; border-radius: 0 0 6px 6px;
+            font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: #7FA3D0; padding: 5px 9px 6px;
+        }
+        .drow.body { background: rgba(120,170,255,.05); border: 1px solid rgba(120,170,255,.13); }
+        .drow.total { background: rgba(120,170,255,.13); border: 1px solid rgba(120,170,255,.26); font-weight: 700; color: #EAF4FF; margin-top: 4px; }
+        .drow .dt { color: #7FA3D0; }
+        .drow .nm { color: #EAF4FF; font-weight: 600; }
+        .drow .tt { color: #EAF4FF; font-weight: 700; }
+        .fxsub a.fxlink { color: #9CC4FF; text-decoration: none; border-bottom: 1px dotted rgba(156,196,255,.55); }
+        .fxsub a.fxlink:hover { color: #EAF4FF; border-bottom-color: #EAF4FF; }
+
         /* ---- collection pulse ---- */
         .pulse { position: relative; display: flex; align-items: flex-end; gap: 10px; height: 210px; margin: 8px 0 2px; }
         .pcol { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; height: 100%; min-width: 0; }
@@ -244,6 +268,11 @@
             .fxrow.fxhdr { font-size: 9px; }
             .covwrap b { min-width: 28px; font-size: 10.5px; }
 
+            #dailyScroll { max-height: 380px; }
+            .dtbl { min-width: 640px; }
+            .drow { gap: 6px; font-size: 11.5px; padding: 5px 7px; }
+            .drow.dhdr { font-size: 9px; }
+
             .pulse { height: 160px; gap: 6px; }
             .pstack { max-width: 44px; }
             .pval { font-size: 9.5px; }
@@ -285,6 +314,7 @@
 
 <div class="ribbon">
     <a class="rbtn @(!Model.IsCustomRange && selected == "today" ? "active" : "")" href="@(baseUrl)/today@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2E75B6" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#2E75B6" stroke-width="1.9" /><rect x="6.8" y="12.3" width="10.4" height="5.4" rx="1.2" fill="#4C9AFF" /></svg>Today</a>
+    <a class="rbtn @(!Model.IsCustomRange && selected == "yesterday" ? "active" : "")" href="@(baseUrl)/yesterday@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2E75B6" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#2E75B6" stroke-width="1.9" /><path d="M14.6 15h-5.2M11.7 12.6 9.3 15l2.4 2.4" fill="none" stroke="#2E75B6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg>Yesterday</a>
     <a class="rbtn @(!Model.IsCustomRange && selected == "7" ? "active" : "")" href="@(baseUrl)/7@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#2FA84F" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#2FA84F" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.6" rx="1.3" fill="#2FA84F" /><rect x="6.6" y="15.6" width="6" height="2.6" rx="1.3" fill="#97D9AC" /></svg>7 days</a>
     <a class="rbtn @(!Model.IsCustomRange && selected == "30" ? "active" : "")" href="@(baseUrl)/30@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#7A5AF8" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#7A5AF8" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#7A5AF8" /><rect x="6.6" y="15.4" width="7" height="2.4" rx="1.2" fill="#C4B5FD" /></svg>30 days</a>
     <a class="rbtn @(!Model.IsCustomRange && selected == "90" ? "active" : "")" href="@(baseUrl)/90@(vehQuery)"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#0E9F6E" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#0E9F6E" stroke-width="1.9" /><rect x="6.6" y="12" width="11" height="2.4" rx="1.2" fill="#0E9F6E" /><rect x="6.6" y="15.4" width="4" height="2.4" rx="1.2" fill="#6EE7B7" /></svg>90 days</a>
@@ -303,6 +333,8 @@
     </form>
     <span class="sep"></span>
     <a class="rbtn" href="@refreshUrl"><svg viewBox="0 0 24 24" fill="none" stroke="#2FA84F" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4" /><polyline points="21 3.2 21 9 15.2 9" /></svg>Refresh</a>
+    <span class="sep"></span>
+    <a class="rbtn" href="@(baseUrl)/rolecenter"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2" fill="#fff" stroke="#0B4E86" stroke-width="1.9" /><path d="M3.5 9.8h17" stroke="#0B4E86" stroke-width="1.9" /><rect x="6.6" y="12.2" width="4.6" height="4.6" rx="1.1" fill="#1070F0" /><rect x="12.8" y="12.2" width="4.6" height="2" rx="1" fill="#6EA8FF" /><rect x="12.8" y="14.8" width="4.6" height="2" rx="1" fill="#6EA8FF" /></svg>Role Center</a>
     <span id="updated">Updated @Model.RetrievedAt.ToString("HH:mm:ss")@(Model.Truncated ? " · partially loaded" : "")</span>
 </div>
 
@@ -412,6 +444,64 @@
             @if (Model.Vehicles.Count > vehicleRows.Count)
             {
                 <div class="fxnote">Showing the top @vehicleRows.Count of @Model.Vehicles.Count vehicles by expected amount.</div>
+            }
+        }
+    </div>
+
+    <div class="fxcard">
+        <div class="fxgrid"></div>
+        <div class="fxhead">
+            <span class="fxtitle">Daily collections by vehicle</span>
+            <span class="fxsub">
+                @Model.DailyRowCount row@(Model.DailyRowCount == 1 ? string.Empty : "s") &middot; one row per vehicle per day &middot;
+                <a class="fxlink" href="@csvUrl" title="Download this table as CSV">Download CSV</a>
+            </span>
+        </div>
+
+        @if (Model.Daily.Count == 0)
+        {
+            <div class="fxempty">No transactions in this period.</div>
+        }
+        else
+        {
+            <div id="dailyScroll">
+                <div class="dtbl">
+                    <div class="drow dhdr">
+                        <span>Date</span><span>Vehicle</span><span>Savings</span><span>Service</span>
+                        <span>Bonus</span><span>Legal</span><span>Maintenance</span><span>Total</span>
+                    </div>
+                    @foreach (var row in Model.Daily)
+                    {
+                        <div class="drow body">
+                            <span class="dt">@row.DayLabel</span>
+                            <span class="nm">@row.Vehicle</span>
+                            <span>@Num(row.Savings)</span>
+                            <span>@Num(row.Service)</span>
+                            <span>@Num(row.Bonus)</span>
+                            <span>@Num(row.Legal)</span>
+                            <span>@Num(row.Maintenance)</span>
+                            <span class="tt">@Num(row.Total)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="drow total">
+                <span>Total</span>
+                <span></span>
+                <span>@Num(Model.DailySavings)</span>
+                <span>@Num(Model.DailyService)</span>
+                <span>@Num(Model.DailyBonus)</span>
+                <span>@Num(Model.DailyLegal)</span>
+                <span>@Num(Model.DailyMaintenance)</span>
+                <span>@Num(Model.DailyTotal)</span>
+            </div>
+            @if (Model.DailyTruncated)
+            {
+                <div class="fxnote">Showing the latest @Num(Model.Daily.Count) of @Num(Model.DailyRowCount) rows — narrow the date range or vehicle filter to see the rest (the CSV shows the same rows).</div>
+            }
+            @if (Model.DailyOther != 0)
+            {
+                <div class="fxnote">Other collection types (parking, crew savings): @Money(Model.DailyOther) — included in Total.</div>
             }
         }
     </div>

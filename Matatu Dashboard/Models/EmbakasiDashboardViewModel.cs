@@ -33,6 +33,26 @@ public sealed class EmbakasiPulseDayViewModel
 /// <summary>A named series used by the pulse chart and its legend.</summary>
 public sealed record EmbakasiSeriesViewModel(string Code, string Label, string Color, decimal Total);
 
+/// <summary>
+/// One vehicle on one day - the per-type breakdown that reconciles with the BC collection sheet.
+/// Savings = SHARES, Service = SERVICE, Bonus = BONUS, Legal = LEGAL, Maintenance = MAINTENANCE.
+/// </summary>
+public sealed class EmbakasiDailyRowViewModel
+{
+    public DateTime Date { get; init; }
+    public string DayLabel { get; init; } = string.Empty;
+    public string Vehicle { get; init; } = string.Empty;
+    public decimal Savings { get; init; }
+    public decimal Service { get; init; }
+    public decimal Bonus { get; init; }
+    public decimal Legal { get; init; }
+    public decimal Maintenance { get; init; }
+    /// <summary>Any collection type outside the five above (Parking, Crew savings, ...).</summary>
+    public decimal Other { get; init; }
+    public decimal Total { get; init; }
+    public int Lines { get; init; }
+}
+
 public sealed class EmbakasiDashboardViewModel
 {
     public string Range { get; set; } = "today";
@@ -68,6 +88,18 @@ public sealed class EmbakasiDashboardViewModel
     public List<EmbakasiVehicleRowViewModel> Vehicles { get; set; } = new();
     public decimal VehiclesCollected => Vehicles.Sum(row => row.Collected);
     public decimal VehiclesExpected => Vehicles.Sum(row => row.Expected);
+
+    // ---- daily collections by vehicle (date x vehicle) -----------------
+    public List<EmbakasiDailyRowViewModel> Daily { get; set; } = new();
+    public int DailyRowCount { get; set; }
+    public bool DailyTruncated { get; set; }
+    public decimal DailySavings => Daily.Sum(row => row.Savings);
+    public decimal DailyService => Daily.Sum(row => row.Service);
+    public decimal DailyBonus => Daily.Sum(row => row.Bonus);
+    public decimal DailyLegal => Daily.Sum(row => row.Legal);
+    public decimal DailyMaintenance => Daily.Sum(row => row.Maintenance);
+    public decimal DailyOther => Daily.Sum(row => row.Other);
+    public decimal DailyTotal => Daily.Sum(row => row.Total);
 
     // ---- collection pulse (always last 7 days) ------------------------
     public List<EmbakasiPulseDayViewModel> Pulse { get; set; } = new();

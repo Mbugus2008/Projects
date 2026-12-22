@@ -244,15 +244,66 @@ public class HomeController : Controller
         var tripsTask = _dashboardService.GetSourceSectionAsync("Waybill Trip", range, cancellationToken, fullRows: true);
         var rulesTask = _dashboardService.GetSourceSectionAsync("Route Target", range, cancellationToken, fullRows: true);
         var capacitiesTask = _dashboardService.GetVehicleCapacitiesAsync(cancellationToken);
-        await Task.WhenAll(waybillsTask, tripsTask, rulesTask, capacitiesTask);
+        var scopeTask = _dashboardService.GetVehicleScopeAsync(cancellationToken);
+        var loadingTask = _dashboardService.GetLoadingTripsAsync(range, cancellationToken);
+        await Task.WhenAll(waybillsTask, tripsTask, rulesTask, capacitiesTask, scopeTask, loadingTask);
+
+        var scope = await scopeTask;
+        ViewData["VehicleScope"] = scope?.Description;
+
+        // Loads the tracker saw, per plate - each one is a trip the vehicle started.
+        var loading = await loadingTask;
+        var trackerTrips = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in loading.LoadsByVehicle)
+        {
+            var plate = BusinessCentralDashboardService.PlateKey(pair.Key);
+            if (plate.Length == 0) continue;
+            trackerTrips[plate] = trackerTrips.TryGetValue(plate, out var counted) ? counted + pair.Value : pair.Value;
+        }
 
         return TripTargetReportBuilder.Build(
-            await waybillsTask,
+            FilterToVehicleScope(await waybillsTask, scope),
             await tripsTask,
             await rulesTask,
             await capacitiesTask,
+            trackerTrips,
             NormalizeRange(range),
             DateTime.Now);
+    }
+
+    /// <summary>
+    /// Drops waybills of vehicles outside the configured company (VehiclesBasics Code), so the
+    /// report covers the depot's own fleet. The trips follow automatically, because the builder
+    /// only keeps trips whose entry number survives this filter.
+    /// </summary>
+    private static DashboardSectionViewModel FilterToVehicleScope(
+        DashboardSectionViewModel section,
+        BusinessCentralDashboardService.LoadingVehicleScope? scope)
+    {
+        if (scope is null || scope.Plates.Count == 0)
+        {
+            return section;
+        }
+
+        var rows = section.Rows
+            .Where(row => scope.Plates.Contains(
+                BusinessCentralDashboardService.PlateKey(WaybillReport.Value(row, "Vehicle_No"))))
+            .ToList();
+
+        return new DashboardSectionViewModel
+        {
+            Title = section.Title,
+            ServiceUrl = section.ServiceUrl,
+            FilterDescription = section.FilterDescription,
+            TotalRecords = rows.Count,
+            ErrorMessage = section.ErrorMessage,
+            Management = section.Management,
+            Metrics = section.Metrics,
+            Charts = section.Charts,
+            Highlights = section.Highlights,
+            Columns = section.Columns,
+            Rows = rows
+        };
     }
 
     private void ApplyTripTargetViewData(string selectedRange)
@@ -260,6 +311,25 @@ public class HomeController : Controller
         ViewData["Title"] = "Trip Targets";
         ViewData["RetrievedAt"] = DateTime.Now;
         ViewData["SelectedRange"] = selectedRange;
+    }
+
+    /// <summary>
+    /// Hires: vehicles hired out for events, jobs and schools - a revenue stream that does not
+    /// run through the waybill/settlement path, so it gets its own board.
+    /// </summary>
+    [HttpGet("/hires/{range?}")]
+    public async Task<IActionResult> Hires(string? range, CancellationToken cancellationToken)
+    {
+        var selectedRange = NormalizeRange(range);
+
+        ViewData["Title"] = "Hires";
+        ViewData["RetrievedAt"] = DateTime.Now;
+        ViewData["SelectedRange"] = selectedRange;
+
+        // fullRows: the summary needs every booking in range, not the display cap.
+        var section = await _dashboardService.GetSourceSectionAsync("Hires", range, cancellationToken, fullRows: true);
+
+        return View(HiresReport.Build(section, selectedRange, DateTime.Now));
     }
 
     /// <summary>Maps the route segment onto the range names the service expects.</summary>

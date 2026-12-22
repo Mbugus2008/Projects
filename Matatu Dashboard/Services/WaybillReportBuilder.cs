@@ -1,4 +1,5 @@
 using Matatu_Dashboard.Models;
+using System.Globalization;
 
 namespace Matatu_Dashboard.Services;
 
@@ -59,6 +60,45 @@ public sealed class WaybillReport
          Clock(Value(trip, "To_Time")) != "-") ||
         (bool.TryParse(Value(trip, "Closed").Trim(), out var flag) && flag) ||
         Value(trip, "Closed").Trim() == "1";
+
+    /// <summary>
+    /// Money a trip was expected to bring in: fare × pax plus the M-Pesa amount that
+    /// maps to no seat — the same figure the app stores as the trip's Expected_Total.
+    /// </summary>
+    public static decimal TripExpected(Dictionary<string, string> trip) =>
+        Number(trip, "Total") + Number(trip, "Mpesa_Other_Amount");
+
+    /// <summary>The money recorded as handed in for the trip (the field is text in BC).</summary>
+    public static decimal TripReceived(Dictionary<string, string> trip)
+    {
+        var raw = Value(trip, "Amount_Received", string.Empty).Replace(",", string.Empty).Trim();
+        return decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0m;
+    }
+
+    /// <summary>
+    /// How much of a closed trip's expected money never came in. An open trip is not
+    /// short — nothing is due yet — and an overpayment reads as zero.
+    /// </summary>
+    public static decimal TripShortage(Dictionary<string, string> trip)
+    {
+        if (!IsClosed(trip)) return 0m;
+        var shortfall = TripExpected(trip) - TripReceived(trip);
+        return shortfall > 0 ? shortfall : 0m;
+    }
+
+    /// <summary>
+    /// The agent to chase for a short trip: whoever closed it (that is who settles the
+    /// money), falling back to whoever started it.
+    /// </summary>
+    public static string ShortageAgent(Dictionary<string, string> trip)
+    {
+        var closer = Value(trip, "Closed_by", string.Empty).Trim();
+        if (closer.Length > 0) return closer;
+        var starter = Value(trip, "Started_By", string.Empty).Trim();
+        return starter.Length > 0 ? starter : "-";
+    }
 
     /// <summary>A trip with no closure signal has not been closed yet.</summary>
     public static string TripStatus(Dictionary<string, string> trip) =>
